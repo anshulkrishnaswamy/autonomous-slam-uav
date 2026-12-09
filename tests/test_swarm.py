@@ -4,6 +4,7 @@ from swarm.mesh import Mesh, p_deliver
 from swarm.slam import Grid, match
 from swarm.world import World, RES
 from swarm.sim import Sim
+from swarm.align import correlate, accept, shift2d
 
 
 class T(unittest.TestCase):
@@ -41,15 +42,36 @@ class T(unittest.TestCase):
         dx, dy, _ = match(g, 6.2, 19.9, a, r, h)
         self.assertLess(abs(6.2 + dx - 6.0) + abs(19.9 + dy - 20.0), 0.3)
 
+    def test_align_recovers_known_shift(self):
+        w = World(0); g = Grid()
+        for px, py in ((6.0, 20.0), (7.0, 21.0), (5.0, 19.0), (8.0, 20.0), (9.0, 22.0), (12.0, 22.0)):
+            a, r, h = w.lidar(px, py, noise=0.0); g.integrate(px, py, a, r, h)
+        moved = shift2d(g.l, 17, 23)
+        res = correlate(g.l, moved)
+        self.assertTrue(accept(res))
+        self.assertEqual((res[0], res[1]), (17, 23))
+
+    def test_unknown_frames_get_aligned(self):
+        s = Sim(seed=0)
+        for _ in range(120):
+            s.step()
+        m = s.metrics()
+        self.assertEqual(m["aligned_drones"], 3)
+        self.assertLess(m["align_err_m"], 1.0)
+
     def test_task_roundtrip_and_state_json(self):
         s = Sim(seed=0)
-        s.gcs.task("d0", (20.0, 8.0))
+        for _ in range(100):
+            s.step()
+        ref = s.gcs.to_ref("d0", s.drones[0].est)
+        self.assertTrue(s.gcs.task("d0", (ref[0] + 6.0, ref[1])))
         for _ in range(80):
             s.step()
         self.assertNotIn("d0", s.gcs.pending)        # ack came back over the mesh
         st = s.state(True)
         json.dumps(st)
         self.assertEqual(len(st["drones"]), 3)
+        self.assertEqual(s.gcs.ref, "d0")
 
     def test_slam_beats_dead_reckoning_on_average(self):
         errs = {}
