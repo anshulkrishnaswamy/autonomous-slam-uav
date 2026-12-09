@@ -1,0 +1,10 @@
+seed=0 slam=False cov=0.780 surf_iou=0.275 pose_err_mean=3.64m collisions=0
+seed=1 slam=False cov=0.165 surf_iou=0.136 pose_err_mean=0.69m collisions=0
+seed=2 slam=False cov=0.747 surf_iou=0.230 pose_err_mean=1.40m collisions=0
+seed=3 slam=False cov=0.552 surf_iou=0.223 pose_err_mean=1.36m collisions=0
+seed=0 slam=True  cov=0.297 surf_iou=0.248 pose_err_mean=0.58m collisions=0
+seed=1 slam=True  cov=0.624 surf_iou=0.247 pose_err_mean=0.85m collisions=0
+seed=2 slam=True  cov=0.674 surf_iou=0.335 pose_err_mean=0.55m collisions=0
+seed=3 slam=True  cov=0.632 surf_iou=0.252 pose_err_mean=0.80m collisions=0
+MEAN slam=False pose_err=1.77m coverage=0.561 surf_iou=0.216
+MEAN slam=True  pose_err=0.70m coverage=0.557 surf_iou=0.271
