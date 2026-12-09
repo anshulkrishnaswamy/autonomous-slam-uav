@@ -1,0 +1,178 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swarm 3-D / WebXR view</title>
+<style>
+html,body{margin:0;height:100%;background:#05080c;color:#cfe3f2;font:12px ui-monospace,Menlo,monospace;overflow:hidden}
+#hud{position:absolute;left:10px;top:10px;pointer-events:none;white-space:pre;text-shadow:0 0 4px #000}
+#mode{position:absolute;right:10px;top:10px}
+a{color:#7fb2d6}
+</style>
+<script type="importmap">{"imports":{"three":"./vendor/three.module.min.js"}}</script></head>
+<body>
+<div id="hud">loading...</div>
+<div id="mode"><a href="/">2-D view</a></div>
+<script type="module">
+import * as THREE from 'three';
+import { VRButton } from './vendor/VRButton.js';
+
+const SCALE = 0.04;           // 1 m of world = 4 cm on the table model
+const WALL_H = 2.5;           // metres, a display choice (the sim is 2-D)
+const COL = [0x3fa7ff, 0x5fe39a, 0xff9f43];
+let S = null, sel = 'd0', truth = false;
+
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(devicePixelRatio);
+renderer.setSize(innerWidth, innerHeight);
+renderer.xr.enabled = true;
+document.body.appendChild(renderer.domElement);
+const hud = document.getElementById('hud');
+
+// WebXR button appears only where an immersive-vr session is supported.
+if (navigator.xr) {
+  navigator.xr.isSessionSupported('immersive-vr').then(ok => {
+    if (ok) document.body.appendChild(VRButton.createButton(renderer));
+    else hud.dataset.xr = 'unsupported';
+  }).catch(() => {});
+}
+const xrAvailable = !!navigator.xr;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05080c);
+scene.add(new THREE.HemisphereLight(0xbfd8ff, 0x202830, 1.1));
+const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(1, 2, 1); scene.add(sun);
+
+// table model: origin at the middle of the map, y up, world x -> x, world y -> z
+const model = new THREE.Group();
+model.scale.setScalar(SCALE);
+model.position.set(0, 0.9, -1.1);      // roughly table height, 1.1 m in front of the user
+scene.add(model);
+const W_M = 50, H_M = 35;
+const toV = (x, y, h = 0) => new THREE.Vector3(x - W_M / 2, h, y - H_M / 2);
+
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(W_M, H_M),
+  new THREE.MeshBasicMaterial({ color: 0x0a141e }));
+ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.02, 0); model.add(ground);
+model.add(new THREE.GridHelper(50, 25, 0x16303f, 0x0f202b));
+
+const wallMat = new THREE.MeshLambertMaterial({ color: 0xd8e6f2 });
+const MAXC = 7000;
+const walls = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, WALL_H, 0.5), wallMat, MAXC);
+walls.count = 0; model.add(walls);
+const freeMat = new THREE.MeshBasicMaterial({ color: 0x0f2a3a });
+const freeCells = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.04, 0.5), freeMat, 7000);
+freeCells.count = 0; model.add(freeCells);
+const truthMat = new THREE.MeshBasicMaterial({ color: 0xe0b341, transparent: true, opacity: .35 });
+const truthMesh = new THREE.InstancedMesh(new THREE.BoxGeometry(0.5, 0.2, 0.5), truthMat, MAXC);
+truthMesh.count = 0; model.add(truthMesh);
+
+const dummy = new THREE.Object3D();
+const droneObjs = {};
+function droneObj(i) {
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.ConeGeometry(1.0, 2.4, 12), new THREE.MeshLambertMaterial({ color: COL[i % 3] }));
+  body.rotation.x = Math.PI; body.position.y = 3; g.add(body);
+  const stalk = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 3, 0)]),
+    new THREE.LineBasicMaterial({ color: COL[i % 3] })); g.add(stalk);
+  const ring = new THREE.Mesh(new THREE.RingGeometry(1.6, 2.0, 24), new THREE.MeshBasicMaterial({ color: 0xffffff, side: THREE.DoubleSide }));
+  ring.rotation.x = -Math.PI / 2; ring.position.y = 0.05; ring.visible = false; g.add(ring); g.userData.ring = ring;
+  const trail = new THREE.Line(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: COL[i % 3] }));
+  model.add(g); model.add(trail); g.userData.trail = trail;
+  const tgt = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.15, 6, 20), new THREE.MeshBasicMaterial({ color: COL[i % 3] }));
+  tgt.rotation.x = Math.PI / 2; model.add(tgt); g.userData.tgt = tgt;
+  return g;
+}
+const op = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.6, 1.6), new THREE.MeshLambertMaterial({ color: 0xffffff })); model.add(op);
+const linkLines = new THREE.LineSegments(new THREE.BufferGeometry(), new THREE.LineBasicMaterial({ color: 0x5fe39a, transparent: true, opacity: .5 }));
+model.add(linkLines);
+
+function update() {
+  const cw = S.res, W = S.w;
+  let nw = 0, nf = 0;
+  for (const [i, v] of S.cells) {
+    const x = (i % W + .5) * cw, y = (Math.floor(i / W) + .5) * cw;
+    if (v > 5 && nw < MAXC) { dummy.position.copy(toV(x, y, WALL_H / 2)); dummy.updateMatrix(); walls.setMatrixAt(nw++, dummy.matrix); }
+    else if (v < -4 && nf < 7000) { dummy.position.copy(toV(x, y, 0.02)); dummy.updateMatrix(); freeCells.setMatrixAt(nf++, dummy.matrix); }
+  }
+  walls.count = nw; walls.instanceMatrix.needsUpdate = true;
+  freeCells.count = nf; freeCells.instanceMatrix.needsUpdate = true;
+  truthMesh.count = 0;
+  if (truth && S.truth) {
+    let n = 0;
+    for (const i of S.truth) { if (n >= MAXC) break; dummy.position.copy(toV((i % W + .5) * cw, (Math.floor(i / W) + .5) * cw, 0.1)); dummy.updateMatrix(); truthMesh.setMatrixAt(n++, dummy.matrix); }
+    truthMesh.count = n; truthMesh.instanceMatrix.needsUpdate = true;
+  }
+  op.position.copy(toV(S.gcs[0], S.gcs[1], 0.8));
+  S.drones.forEach((d, i) => {
+    const o = droneObjs[d.id] || (droneObjs[d.id] = droneObj(i));
+    const p = d.reported || d.est;
+    o.position.copy(toV(p[0], p[1], 0)); o.userData.ring.visible = d.id === sel;
+    const pts = d.trail.map(q => toV(q[0], q[1], 3)); o.userData.trail.geometry.setFromPoints(pts.length > 1 ? pts : [toV(p[0], p[1], 3), toV(p[0], p[1], 3)]);
+    const t = o.userData.tgt; t.visible = !!d.target;
+    if (d.target) t.position.copy(toV(d.target[0], d.target[1], 0.2));
+    t.material.color.set(d.tasked ? 0xff4d4d : COL[i % 3]);
+  });
+  const pos = id => id === 'gcs' ? S.gcs : (S.drones.find(d => d.id === id) || {}).reported || (S.drones.find(d => d.id === id) || {}).est;
+  const seg = [];
+  for (const [a, b] of S.links) { const A = pos(a), B = pos(b); if (A && B) seg.push(toV(A[0], A[1], 3), toV(B[0], B[1], 3)); }
+  linkLines.geometry.setFromPoints(seg);
+  const m = S.metrics;
+  hud.textContent = `selected ${sel}   (keys 0/1/2)   tick ${m.t}\ncoverage ${(m.coverage * 100).toFixed(0)}%   pose err ${m.pose_err_m.join(' / ')} m   (vs sim truth)\n` +
+    S.drones.map(d => `${d.id} batt ${d.batt}% age ${d.track_age ?? '--'}t ${S.pending.includes(d.id) ? 'task sending' : d.tasked ? 'tasked' : ''}`).join('\n') +
+    `\nWebXR: ${xrAvailable ? 'API present' : 'not available in this browser, using 3-D desktop view'}`;
+}
+
+async function poll() {
+  try { S = await (await fetch('/state' + (truth ? '?truth=1' : ''))).json(); update(); } catch (e) {}
+  setTimeout(poll, 300);
+}
+poll();
+
+// ---- tasking: click the table (desktop) or squeeze the controller trigger (headset)
+const ray = new THREE.Raycaster();
+function taskFromRay(r) {
+  const hit = r.intersectObject(ground)[0];
+  if (!hit || !sel) return;
+  const l = model.worldToLocal(hit.point.clone());
+  const x = l.x + W_M / 2, y = l.z + H_M / 2;
+  if (x < 0 || y < 0 || x > W_M || y > H_M) return;
+  fetch('/task', { method: 'POST', body: JSON.stringify({ drone: sel, x, y }) });
+}
+const camera = new THREE.PerspectiveCamera(60, innerWidth / innerHeight, 0.01, 50);
+camera.position.set(0, 1.9, 0.6);
+let yaw = 0, pitch = -0.55, dist = 1.9, dragging = false, moved = 0;
+function placeCamera() {
+  const c = new THREE.Vector3(0, 0.9, -1.1);
+  camera.position.set(c.x + dist * Math.sin(yaw) * Math.cos(pitch), c.y - dist * Math.sin(pitch), c.z + dist * Math.cos(yaw) * Math.cos(pitch));
+  camera.lookAt(c);
+}
+renderer.domElement.addEventListener('pointerdown', e => { dragging = true; moved = 0; });
+addEventListener('pointerup', e => {
+  if (dragging && moved < 4 && !renderer.xr.isPresenting) {
+    const r = renderer.domElement.getBoundingClientRect();
+    ray.setFromCamera(new THREE.Vector2(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), camera);
+    taskFromRay(ray);
+  }
+  dragging = false;
+});
+addEventListener('pointermove', e => { if (dragging) { moved += Math.abs(e.movementX) + Math.abs(e.movementY); yaw -= e.movementX * 0.005; pitch = Math.max(-1.4, Math.min(-0.1, pitch + e.movementY * 0.005)); } });
+addEventListener('wheel', e => { dist = Math.max(0.6, Math.min(4, dist + e.deltaY * 0.002)); });
+addEventListener('keydown', e => { if (['0', '1', '2'].includes(e.key)) sel = 'd' + e.key; if (e.key === 't') truth = !truth; });
+
+// headset controllers: select (trigger) tasks the selected drone to the point the ray hits on the table;
+// squeeze cycles the selected drone.
+for (let i = 0; i < 2; i++) {
+  const c = renderer.xr.getController(i);
+  c.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3(0, 0, -3)]), new THREE.LineBasicMaterial({ color: 0xffffff })));
+  c.addEventListener('select', () => {
+    const m = new THREE.Matrix4().extractRotation(c.matrixWorld);
+    ray.ray.origin.setFromMatrixPosition(c.matrixWorld);
+    ray.ray.direction.set(0, 0, -1).applyMatrix4(m);
+    taskFromRay(ray);
+  });
+  c.addEventListener('squeeze', () => { const ids = S ? S.drones.map(d => d.id) : []; if (ids.length) sel = ids[(ids.indexOf(sel) + 1) % ids.length]; });
+  scene.add(c);
+}
+addEventListener('resize', () => { camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix(); renderer.setSize(innerWidth, innerHeight); });
+window.__xr = { ready: () => !!S, walls: () => walls.count, sel: () => sel };
+renderer.setAnimationLoop(() => { if (!renderer.xr.isPresenting) placeCamera(); renderer.render(scene, camera); });
+</script></body></html>

@@ -5,6 +5,7 @@ import numpy as np
 RES = 0.5          # metres per cell
 W, H = 100, 70     # cells -> 50 m x 35 m
 MAX_RANGE = 9.0
+GW, GH = 160, 120   # drone/map grids: 80 m x 60 m, larger than the world so any start offset fits
 
 
 def build_world():

@@ -1,6 +1,6 @@
 """Occupancy-grid mapping with correlative scan-to-map matching (2-DoF)."""
 import numpy as np
-from .world import RES, W, H, MAX_RANGE
+from .world import RES, GW as W, GH as H, MAX_RANGE
 
 L_OCC, L_FREE, L_MIN, L_MAX = 0.85, -0.4, -4.0, 4.0
 PEN, GAIN = 6.0, 1.0
@@ -45,16 +45,8 @@ class Grid:
         vals = np.round(self.l.ravel()[idx] * 10).astype(int)
         return [[int(a), int(b)] for a, b in zip(idx, vals)]
 
-    def adopt(self, delta):
-        """Take peer cells only where this drone has no observation of its own."""
-        flat_l, flat_s = self.l.ravel(), self.seen.ravel()
-        for k, v in delta:
-            if not flat_s[k]:
-                flat_l[k] = v / 10.0
-                flat_s[k] = True
 
-
-def match(grid, ex, ey, ang, rng, hit, search=0.2, step=0.1):
+def match(grid, ex, ey, ang, rng, hit, search=0.2, step=0.1, pen=None, gain=None):
     """Find the (dx,dy) shift of the estimated pose that best aligns the scan's
     hit points with occupied cells already in the map. Returns (dx, dy, score)."""
     if hit.sum() < 6 or grid.occupied_mask().sum() < 30:
@@ -79,9 +71,9 @@ def match(grid, ex, ey, ang, rng, hit, search=0.2, step=0.1):
     base = sample(ex + hx, ey + hy).sum()
     for dx in offs:
         for dy in offs:
-            sc = sample(ex + dx + hx, ey + dy + hy).sum() - PEN * (dx * dx + dy * dy)
+            sc = sample(ex + dx + hx, ey + dy + hy).sum() - (PEN if pen is None else pen) * (dx * dx + dy * dy)
             if sc > best[0]:
                 best = (sc, dx, dy)
-    if best[0] - base < GAIN:   # require a clear improvement
+    if best[0] - base < (GAIN if gain is None else gain):   # require a clear improvement
         return 0.0, 0.0, float(base)
     return best[1], best[2], best[0]
