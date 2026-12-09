@@ -15,7 +15,7 @@ a{color:#7fb2d6}
 import * as THREE from 'three';
 import { VRButton } from './vendor/VRButton.js';
 
-const SCALE = 0.04;           // 1 m of world = 4 cm on the table model
+const SCALE = 0.025;          // 1 m of world = 4 cm on the table model
 const WALL_H = 2.5;           // metres, a display choice (the sim is 2-D)
 const COL = [0x3fa7ff, 0x5fe39a, 0xff9f43];
 let S = null, sel = 'd0', truth = false;
@@ -44,15 +44,15 @@ const sun = new THREE.DirectionalLight(0xffffff, 0.8); sun.position.set(1, 2, 1)
 // table model: origin at the middle of the map, y up, world x -> x, world y -> z
 const model = new THREE.Group();
 model.scale.setScalar(SCALE);
-model.position.set(0, 0.9, -1.1);      // roughly table height, 1.1 m in front of the user
+model.position.set(0, 0.9, -1.1);      // table height, 1.1 m in front of the user (80 m of world = 2 m)
 scene.add(model);
-const W_M = 50, H_M = 35;
+const W_M = 80, H_M = 60;
 const toV = (x, y, h = 0) => new THREE.Vector3(x - W_M / 2, h, y - H_M / 2);
 
-const ground = new THREE.Mesh(new THREE.PlaneGeometry(W_M, H_M),
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(80, 60),
   new THREE.MeshBasicMaterial({ color: 0x0a141e }));
 ground.rotation.x = -Math.PI / 2; ground.position.set(0, -0.02, 0); model.add(ground);
-model.add(new THREE.GridHelper(50, 25, 0x16303f, 0x0f202b));
+model.add(new THREE.GridHelper(80, 40, 0x16303f, 0x0f202b));
 
 const wallMat = new THREE.MeshLambertMaterial({ color: 0xd8e6f2 });
 const MAXC = 7000;
@@ -104,20 +104,21 @@ function update() {
   op.position.copy(toV(S.gcs[0], S.gcs[1], 0.8));
   S.drones.forEach((d, i) => {
     const o = droneObjs[d.id] || (droneObjs[d.id] = droneObj(i));
-    const p = d.reported || d.est;
+    if (!d.reported) { o.visible = false; return; } o.visible = true;
+    const p = d.reported;
     o.position.copy(toV(p[0], p[1], 0)); o.userData.ring.visible = d.id === sel;
     const pts = d.trail.map(q => toV(q[0], q[1], 3)); o.userData.trail.geometry.setFromPoints(pts.length > 1 ? pts : [toV(p[0], p[1], 3), toV(p[0], p[1], 3)]);
     const t = o.userData.tgt; t.visible = !!d.target;
     if (d.target) t.position.copy(toV(d.target[0], d.target[1], 0.2));
     t.material.color.set(d.tasked ? 0xff4d4d : COL[i % 3]);
   });
-  const pos = id => id === 'gcs' ? S.gcs : (S.drones.find(d => d.id === id) || {}).reported || (S.drones.find(d => d.id === id) || {}).est;
+  const pos = id => S.link_pos && S.link_pos[id];
   const seg = [];
   for (const [a, b] of S.links) { const A = pos(a), B = pos(b); if (A && B) seg.push(toV(A[0], A[1], 3), toV(B[0], B[1], 3)); }
   linkLines.geometry.setFromPoints(seg);
   const m = S.metrics;
-  hud.textContent = `selected ${sel}   (keys 0/1/2)   tick ${m.t}\ncoverage ${(m.coverage * 100).toFixed(0)}%   pose err ${m.pose_err_m.join(' / ')} m   (vs sim truth)\n` +
-    S.drones.map(d => `${d.id} batt ${d.batt}% age ${d.track_age ?? '--'}t ${S.pending.includes(d.id) ? 'task sending' : d.tasked ? 'tasked' : ''}`).join('\n') +
+  hud.textContent = `selected ${sel}   (keys 0/1/2)   tick ${m.t}\ncoverage ${(m.coverage * 100).toFixed(0)}%   pose err ${m.pose_err_m.join(' / ')} m   align err ${m.align_err_m} m   loops ${m.loop_closures}  (vs sim truth)\n` +
+    S.drones.map(d => `${d.id} batt ${d.batt}% age ${d.aligned ? (d.track_age ?? '--') + 't' : 'unaligned'} ${S.pending.includes(d.id) ? 'task sending' : d.tasked ? 'tasked' : ''}`).join('\n') +
     `\nWebXR: ${xrAvailable ? 'API present' : 'not available in this browser, using 3-D desktop view'}`;
 }
 
