@@ -58,8 +58,8 @@ class H(BaseHTTPRequestHandler):
             sim = box["sim"]
             ids = [d.id for d in sim.drones]
             if u == "/task" and body.get("drone") in ids:
-                sim.gcs.task(body["drone"], [float(body["x"]), float(body["y"])])
-                self._json({"ok": True})
+                ok = sim.gcs.task(body["drone"], [float(body["x"]), float(body["y"])])
+                self._json({"ok": ok} if ok else {"ok": False, "error": "drone map not aligned to the operator picture yet"}, 200 if ok else 409)
             elif u == "/clear" and body.get("drone") in ids:
                 sim.gcs.task(body["drone"], None)
                 self._json({"ok": True})
