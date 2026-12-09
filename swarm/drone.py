@@ -28,6 +28,10 @@ class Drone:
         self.slip = self.rng.normal(0, 0.03)   # persistent heading bias (rad)
         self.battery = 100.0
         self.collisions = 0
+        self.commit = None
+        self.commit_until = 0
+        self.blacklist = {}
+        self.progress_ref = (0, self.est.copy())
         mesh.register(did, start)
 
     # ---- planning on own map -------------------------------------------
@@ -64,22 +68,13 @@ class Drone:
     def _cell(self, p):
         return (int(np.clip(p[1] / RES, 0, H - 1)), int(np.clip(p[0] / RES, 0, W - 1)))
 
-    def _frontier_goal(self, blocked):
+    def _front_mask(self, blocked):
         seen = self.grid.seen
-        free = self.grid.free_mask()
         pad = np.pad(~seen, 1, constant_values=False)
         unk_nb = pad[:-2, 1:-1] | pad[2:, 1:-1] | pad[1:-1, :-2] | pad[1:-1, 2:]
-        front = free & unk_nb & ~blocked
-        claimed = [p["target"] for p in self.peers.values() if p.get("target")]
+        return self.grid.free_mask() & unk_nb & ~blocked
 
-        def ok(c):
-            if not front[c]:
-                return False
-            x, y = (c[1] + .5) * RES, (c[0] + .5) * RES
-            return all(np.hypot(x - t[0], y - t[1]) > 6.0 for t in claimed)
-        return ok
-
-    def plan(self):
+    def plan(self, tick=0):
         blocked = self._blocked()
         s = self._cell(self.est)
         blocked[s] = False
@@ -87,17 +82,36 @@ class Drone:
             g = self._cell(self.goal)
             path = self._bfs(s, lambda c: c == g, blocked, allow_unknown=True)
             self.target = tuple(self.goal)
-        else:
-            path = self._bfs(s, self._frontier_goal(blocked), blocked)
-            if path is None:   # nothing unclaimed; accept any frontier
-                self.peers_backup, self.peers = self.peers, {}
-                path = self._bfs(s, self._frontier_goal(blocked), blocked)
-                self.peers = self.peers_backup
+            self.commit = None
+            self.path = path or []
+            return
+        front = self._front_mask(blocked)
+        # keep the committed frontier while it is still a frontier (no dithering)
+        if self.commit is not None and front[self.commit] and tick < self.commit_until:
+            c = self.commit
+            path = self._bfs(s, lambda x: x == c, blocked)
             if path:
-                e = path[-1]
-                self.target = ((e[1] + .5) * RES, (e[0] + .5) * RES)
-            else:
-                self.target = None
+                self.path = path
+                return
+        self.commit = None
+        claimed = [p["target"] for p in self.peers.values() if p.get("target")]
+
+        def ok_unclaimed(c):
+            if not front[c] or self.blacklist.get(c, 0) > tick:
+                return False
+            x, y = (c[1] + .5) * RES, (c[0] + .5) * RES
+            return all(np.hypot(x - t[0], y - t[1]) > 6.0 for t in claimed)
+
+        def ok_any(c):
+            return bool(front[c]) and self.blacklist.get(c, 0) <= tick
+        path = self._bfs(s, ok_unclaimed, blocked) or self._bfs(s, ok_any, blocked)
+        if path:
+            e = path[-1]
+            self.commit = e
+            self.commit_until = tick + 40
+            self.target = ((e[1] + .5) * RES, (e[0] + .5) * RES)
+        else:
+            self.target = None
         self.path = path or []
 
     # ---- one tick ---------------------------------------------------------
@@ -105,7 +119,7 @@ class Drone:
         for m in self.mesh.drain(self.id):
             self._on_msg(m)
         if tick % 3 == 0 or not self.path:
-            self.plan()
+            self.plan(tick)
         cmd = np.zeros(2)
         if len(self.path) > 1:
             k = min(2, len(self.path) - 1)
@@ -128,6 +142,13 @@ class Drone:
         self.est = self.est + cmd          # dead-reckoned odometry
         self.slip += self.rng.normal(0, 0.004)
         self.battery = max(0.0, self.battery - 0.02 * np.hypot(*cmd))
+        # stuck detection: no progress toward a committed frontier -> blacklist it
+        t0, p0 = self.progress_ref
+        if tick - t0 >= 12:
+            if self.commit is not None and np.hypot(*(self.est - p0)) < 1.0 and not self.goal:
+                self.blacklist[self.commit] = tick + 120
+                self.commit = None
+            self.progress_ref = (tick, self.est.copy())
         # sense + SLAM
         ang, rng, hit = self.world.lidar(*self.true)
         if self.slam_on:

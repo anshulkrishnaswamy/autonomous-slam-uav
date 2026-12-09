@@ -13,7 +13,7 @@ def run(slam, ticks, seed):
 
 if __name__ == "__main__":
     ticks = int(sys.argv[1]) if len(sys.argv) > 1 else 400
-    seeds = (0, 1, 2, 3)
+    seeds = tuple(range(int(sys.argv[2]))) if len(sys.argv) > 2 else (0, 1, 2, 3)
     agg = {}
     for slam in (False, True):
         rows = [run(slam, ticks, sd) for sd in seeds]
@@ -22,5 +22,7 @@ if __name__ == "__main__":
                   f"pose_err_mean={m['pose_err_mean_m']:.2f}m collisions={m['collisions']}")
         agg[slam] = rows
     for slam, rows in agg.items():
+        c = [r['coverage'] for r in rows]
+        print(f"SPREAD slam={slam!s:5} coverage min={min(c):.2f} max={max(c):.2f} std={np.std(c):.3f}")
         print(f"MEAN slam={slam!s:5} pose_err={np.mean([r['pose_err_mean_m'] for r in rows]):.2f}m "
               f"coverage={np.mean([r['coverage'] for r in rows]):.3f} surf_iou={np.mean([r['occupied_iou'] for r in rows]):.3f}")
