@@ -1,0 +1,6 @@
+python3 run_headless.py 500 6 dr slam loop slam-shared   (3 drones, 6 seeds, unknown start frames except slam-shared)
+dr           pose_err=2.01m cov=0.629 (min 0.54 max 0.73 std 0.071) iou=0.175 align_err=3.56m aligned=3.0/3 closures=0.0 coll=0
+slam         pose_err=1.72m cov=0.616 (min 0.56 max 0.66 std 0.031) iou=0.220 align_err=0.31m aligned=3.0/3 closures=0.0 coll=0
+loop         pose_err=1.50m cov=0.612 (min 0.56 max 0.64 std 0.028) iou=0.224 align_err=0.31m aligned=3.0/3 closures=1.7 coll=0
+slam-shared  pose_err=1.64m cov=0.666 (min 0.59 max 0.72 std 0.046) iou=0.191 align_err=0.26m aligned=3.0/3 closures=0.0 coll=0
+single seed 0, loop config, coverage vs time: 300 ticks 0.60, 600 ticks 0.63, 1000 ticks 0.82 (all drones then report no frontier left)
