@@ -126,6 +126,46 @@ structure edges, so this is a fix for a metric and not for the product: a real d
 with vertical faces rather than a height field. With a 1.3 m pose error the same filter drops 90 to 96 %
 of cells, which is the honest reading of what pose error does: it smears every column.
 
+### The exported mesh
+
+```
+python3 survey_run.py export        # writes docs/survey_mesh.obj from one mission
+```
+
+The column mesh for seed 0 with ground truth poses: 168,272 vertices, 42,068 faces of which 14,417 are
+vertical wall faces, 4.83 MB, written in 0.4 s. Renders of the same reconstruction are in `docs/`:
+`render_before_heightfield.png` and `render_after_mesh.png` are the same site from the same camera,
+the first built from cell tops only (the height field) and the second from the column mesh.
+
+### Results, four seeds
+
+Near-surface error per cell, split into flat ground and structure edges. For the column mesh the error
+is scored against the nearer of the column's two surfaces, because that is what the representation
+carries; the height field can only offer its top. Every number is a simulated benchmark, not a field
+survey.
+
+| pose source | pose error, range over 4 seeds | flat p50 (range) | flat p90 (range) | edge p50 (range) | edge p90 (range) | cells reported |
+| --- | --- | --- | --- | --- | --- | --- |
+| ground truth | 0.00 m | 0.20 m (0.20 to 0.20) | 0.29 to 0.30 m | 0.18 m (0.18 to 0.18) | 0.41 m (0.41 to 0.41) | 100 % |
+| IMU only | 37.6 to 55.8 m | 0.58 to 10.23 m | 2.45 to 35.49 m | 2.26 to 29.22 m | 11.88 to 43.19 m | 100 % |
+| IMU + GNSS + baro | 1.16 to 1.31 m | 0.93 to 1.28 m | 2.87 to 3.91 m | 1.45 to 2.62 m | 5.62 to 8.24 m | 100 % |
+| IMU + GNSS + baro + visual odometry | 13.94 to 15.01 m | 3.19 to 4.89 m | 8.69 to 14.28 m | 4.23 to 4.99 m | 11.10 to 13.08 m | 100 % |
+
+The height field reports on 74.7 % of cells because it has to drop the mixed columns; the column mesh
+keeps all of them. That is the trade the vertical faces buy: 25 % more of the site, with the edge p90
+down from 16.94 m to 0.41 m against ground truth poses. The visual-odometry regression holds on all
+four seeds.
+
+### Where this still fails
+
+- Thin structures: a wall one cell wide is reconstructed as a one-cell fin, and its thickness is the voxel size, not the real wall.
+- Glass, water and anything transparent or specular: not modelled at all, so a glazed facade simply is not there.
+- Moving objects and people: the reconstruction averages them into the surface, and there is no outlier rejection across frames.
+- Textureless surfaces: the render always has procedural texture. A real camera on a blank painted wall gives the corner detector nothing, and this benchmark cannot show that failure.
+- Undersides, overhangs, doorways and interiors: a height-field-plus-vertical-face mesh cannot represent a surface it cannot see from above or from the side.
+- Depth comes from the render, not from multi-view stereo, and the poses are never refined by bundle adjustment. Both would change the numbers.
+- One synthetic site, four seeds. No field data, no RTK ground control, no independent check against a surveyed model.
+
 ### The 3-D file
 
 `python3 survey_run.py dev 1` flies the mission, reconstructs it, and writes the surface. For the

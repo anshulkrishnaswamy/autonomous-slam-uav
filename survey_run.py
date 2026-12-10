@@ -33,8 +33,19 @@ def one(seed=0, pose_source="imu+gnss+vo", max_ticks=1200):
     return out, s, rec
 
 
+def export_mesh(seed=0, pose_source="truth", out="docs/survey_mesh.obj"):
+    """Fly one mission, reconstruct it and write the column mesh. This is the exported 3-D file."""
+    out_rec, s, rec = one(seed=seed, pose_source=pose_source)
+    size, nv, nf, nz = reconstruct.write_obj_columns(out, rec)
+    print("wrote %s: %.2f MB, %d vertices, %d faces (%d vertical)" % (out, size / 1e6, nv, nf, nz))
+    return size, nv, nf, nz
+
+
 def main():
     mode = sys.argv[1] if len(sys.argv) > 1 else "dev"
+    if mode == "export":
+        export_mesh()
+        return
     seeds = int(sys.argv[2]) if len(sys.argv) > 2 else 1
     rows = []
     for src in POSE_SOURCES:

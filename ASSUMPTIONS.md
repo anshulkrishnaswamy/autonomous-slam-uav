@@ -77,3 +77,9 @@ Tags: [SIM] simulated, [ASSUMED] taken as given, [STUB] not implemented, [OPEN] 
 - [OPEN] Memory is dominated by the stored frames: 177 frames at 0.4 MB each is about 70 MB, plus a 65.6 MB PLY for 3.4 M points. A longer mission would need streaming or a coarser store.
 - [OPEN] Two seeds so far (0 and 1), not the four the sweep calls for. The visual-odometry regression holds on both; the ranges are reported per seed in the README table.
 - [OPEN] The flight is a lawnmower plan with no wind compensation in the plan itself and no terrain following: altitude is absolute, so AGL varies from 22 to 38 m and GSD varies with it (6.8 to 11.7 mm).
+
+## Package for the project page
+- [SIM] Every figure in this package is a simulated benchmark. The geometry is synthetic, the camera sees a shading render of that geometry, and the depth each frame carries comes from the render rather than from multi-view stereo. Nothing here is measured against a real site, and no number should be read as survey-grade.
+- [SIM] Renders are produced by a painter's-algorithm rasteriser in swarm/render.py at 2400 x 1600. The before image uses cell tops only; the after image adds the vertical faces. Both use the same camera. Tops are the mean surface per column with a 3x3 median to remove single-cell spikes, which is a display choice and does not enter any measurement.
+- [OPEN] The vertical faces are emitted between neighbouring cell tops, so a face is only as good as the two cells it joins: a wall running diagonally through the grid becomes a staircase of quads rather than a plane.
+- [OPEN] Coverage and accuracy are measured on the same synthetic site for every configuration, so the comparison is fair between configurations but says nothing about a different site.
