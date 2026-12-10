@@ -4,6 +4,7 @@ with retry until acknowledged. The reference frame is the first drone to report.
 import numpy as np
 from .world import GH as H, GW as W, RES
 from .align import correlate, accept, shift2d
+from .slam import NONE
 
 
 class GCS:
@@ -14,7 +15,7 @@ class GCS:
         mesh.register(self.id, xy)
         self.pos = xy
         self.tracks = {}
-        self.src_l = {}
+        self.src_top, self.src_n = {}, {}
         self.T = {}          # source -> (di, dj) cells mapping source frame -> reference frame
         self.ref = None
         self.seq = 0
@@ -25,7 +26,10 @@ class GCS:
         T = self.T.get(src)
         if T is None:
             return None
-        return [round(p[0] + T[1] * RES, 2), round(p[1] + T[0] * RES, 2)]
+        out = [round(p[0] + T[1] * RES, 2), round(p[1] + T[0] * RES, 2)]
+        if len(p) > 2:
+            out.append(round(p[2] + T[2], 2))
+        return out
 
     def task(self, drone, goal_ref):
         """goal_ref is in the operator picture (reference frame). Returns False when
@@ -42,19 +46,19 @@ class GCS:
 
     def _align(self):
         if self.ref is None:
-            for s, a in self.src_l.items():
-                if (a > 0.5).sum() >= 40:
+            for s, n in self.src_n.items():
+                if (n > 0).sum() >= 300:
                     self.ref = s
-                    self.T[s] = (0, 0)
+                    self.T[s] = (0, 0, 0.0)
                     break
         if self.ref is None:
             return
-        for s, a in self.src_l.items():
+        for s in self.src_top:
             if s == self.ref:
                 continue
-            res = correlate(a, self.src_l[self.ref])
+            res = correlate(self.src_top[s], self.src_n[s], self.src_top[self.ref], self.src_n[self.ref])
             if accept(res):
-                self.T[s] = (res[0], res[1])
+                self.T[s] = (res[0], res[1], res[4])
 
     def step(self, tick):
         for m in self.mesh.drain(self.id):
@@ -64,9 +68,11 @@ class GCS:
                 if p and m["task"] >= p[0]:
                     del self.pending[m["src"]]
             elif m["type"] == "cells":
-                f = self.src_l.setdefault(m["src"], np.zeros((H, W), np.float32)).ravel()
+                ft = self.src_top.setdefault(m["src"], np.full((H, W), NONE, np.float32)).ravel()
+                fn = self.src_n.setdefault(m["src"], np.zeros((H, W), np.uint8)).ravel()
                 for k, v in m["cells"]:
-                    f[k] = v / 10.0
+                    ft[k] = v / 10.0
+                    fn[k] = 1
         if tick % 15 == 0:
             self._align()
         for d, (tid, goal) in self.pending.items():
@@ -75,13 +81,17 @@ class GCS:
                                               dst=d, task=tid, goal=goal), ttl=4)
 
     def fused(self):
-        """Per cell, keep the observation with the largest |log-odds| (approximation, not Bayesian)."""
-        out = np.zeros((H, W), np.float32)
-        for s, g in self.src_l.items():
+        """Per cell, the tallest aligned observation (conservative for flight; not a Bayesian fusion).
+        Returns (top, known) in the reference frame."""
+        top = np.full((H, W), NONE, np.float32)
+        known = np.zeros((H, W), bool)
+        for s, g in self.src_top.items():
             T = self.T.get(s)
             if T is None:
                 continue
-            g = shift2d(g, T[0], T[1])
-            take = np.abs(g) > np.abs(out)
-            out[take] = g[take]
-        return out
+            t = shift2d(g, T[0], T[1], NONE) + T[2]
+            k = shift2d(self.src_n[s], T[0], T[1], 0) > 0
+            take = k & (~known | (t > top))
+            top[take] = t[take]
+            known |= k
+        return top, known

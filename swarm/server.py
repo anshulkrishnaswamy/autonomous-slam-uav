@@ -74,6 +74,8 @@ class H(BaseHTTPRequestHandler):
 
 
 def main(port=8765):
+    for _ in range(int(os.environ.get('PRESTEP', 0))):   # optional warm start, used for screenshots
+        box['sim'].step()
     threading.Thread(target=loop, daemon=True).start()
     print(f"viewer on http://127.0.0.1:{port}/")
     ThreadingHTTPServer(("127.0.0.1", port), H).serve_forever()
