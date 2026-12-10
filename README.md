@@ -94,12 +94,17 @@ One mission is 318 s of flight, 636 ticks, 177 frames, and 8 s of wall clock to 
 Same mission, same seed, each sensor set ablated. Pose error is against ground truth; surface error is
 the reconstructed top surface against the world's true surface, over the site interior.
 
-| pose source | pose error mean / max (seeds 0, 1) | surface p50 / p90, all cells | surface p50 / p90, mixed columns dropped | cells dropped | mission completed |
+| pose source | pose error mean / max (seeds 0, 1) | surface p50 / p90, all cells | surface p50 / p90, mixed columns dropped † | cells dropped | mission completed |
 | --- | --- | --- | --- | --- | --- |
 | ground truth | 0.00 / 0.00, 0.00 / 0.00 m | 0.27 / 9.12, 0.27 / 9.06 m | 0.24 / 0.47 m | 0.25 | yes, 636 ticks |
 | IMU only | 55.80 / 58.94, 50.97 / 58.94 m | 7.26 / 22.85, 4.13 / 20.79 m | 8.84 / 20.68, 1.06 / 8.14 m | 0.72 to 0.94 | no, diverged |
 | IMU + GNSS + baro | 1.31 / 3.20, 1.18 / 3.28 m | 9.41 / 20.38, 13.56 / 21.39 m | 0.67 / 1.20, 1.05 / 1.54 m | 0.90 to 0.96 | yes, 638 ticks |
 | IMU + GNSS + baro + visual odometry | 15.01 / 48.66, 13.99 / 49.18 m | 10.97 / 20.86, 12.54 / 20.85 m | 2.69 / 22.15, 2.11 / 20.33 m | 0.98 | no, 1200 ticks |
+
+† Measured only on the cells that survive the filter. Against ground truth poses it keeps 75 % of
+cells, but at 1.3 m pose error it keeps just 4 to 10 %, so the IMU + GNSS and visual-odometry rows in
+that column describe a small, favourably selected part of the site and should be read that way, not as
+the accuracy of the reconstruction.
 
 The visual-odometry regression holds on both seeds, so it is not one bad draw.
 
@@ -144,12 +149,16 @@ is scored against the nearer of the column's two surfaces, because that is what 
 carries; the height field can only offer its top. Every number is a simulated benchmark, not a field
 survey.
 
-| pose source | pose error, range over 4 seeds | flat p50 (range) | flat p90 (range) | edge p50 (range) | edge p90 (range) | cells reported |
+| pose source | pose error, range over 4 seeds | flat p50 (range) | flat p90 (range) | edge p50 (range) | edge p90 (range) | site covered |
 | --- | --- | --- | --- | --- | --- | --- |
 | ground truth | 0.00 m | 0.20 m (0.20 to 0.20) | 0.29 to 0.30 m | 0.18 m (0.18 to 0.18) | 0.41 m (0.41 to 0.41) | 100 % |
-| IMU only | 37.6 to 55.8 m | 0.58 to 10.23 m | 2.45 to 35.49 m | 2.26 to 29.22 m | 11.88 to 43.19 m | 100 % |
+| IMU only | 37.6 to 55.8 m | 0.58 to 10.23 m | 2.45 to 35.49 m | 2.26 to 29.22 m | 11.88 to 43.19 m | 26 to 79 % |
 | IMU + GNSS + baro | 1.16 to 1.31 m | 0.93 to 1.28 m | 2.87 to 3.91 m | 1.45 to 2.62 m | 5.62 to 8.24 m | 100 % |
-| IMU + GNSS + baro + visual odometry | 13.94 to 15.01 m | 3.19 to 4.89 m | 8.69 to 14.28 m | 4.23 to 4.99 m | 11.10 to 13.08 m | 100 % |
+| IMU + GNSS + baro + visual odometry | 13.94 to 15.01 m | 3.19 to 4.89 m | 8.69 to 14.28 m | 4.23 to 4.99 m | 11.10 to 13.08 m | 99.7 to 100 % |
+
+Site covered is the share of the 25,344-cell reference grid that the run actually reached. The IMU-only
+missions diverged, flew to the tick cap and covered only 26 to 79 % of the site, so their errors are
+measured on the part the aircraft happened to reach, not on the whole site.
 
 The height field reports on 74.7 % of cells because it has to drop the mixed columns; the column mesh
 keeps all of them. That is the trade the vertical faces buy: 25 % more of the site, with the edge p90
