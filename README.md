@@ -10,6 +10,8 @@ The product is a pipeline from physical reality to a 3-D vector file: a swarm fl
 
 Everything here is **simulated**. See `ASSUMPTIONS.md` before quoting any number.
 
+**Branch note:** the swarm work lives on `main`. This branch adds the single-aircraft survey line described at the end of this file. The voxel grid on `main` is a provisional internal representation, not a product.
+
 ## Run
 
     python3 -m unittest discover -s tests -t .     # 13 tests, ~15 s
@@ -49,3 +51,68 @@ Scan matching does not run on the occupied voxels directly: it runs on a cell-re
 `python3 export.py ply 300 0` and `python3 export.py obj 300 0` write `docs/map.ply` and `docs/map.obj` from the fused map. At 0.5 m voxels and 300 ticks: PLY 28,253 points, 0.34 MB, under 0.1 s; OBJ 37,338 vertices, 39,278 quads, 1.80 MB, 0.24 s to build and write, on top of about 10 s of simulation. The geometry is axis-aligned cubes on the voxel lattice, only exposed faces, so it is a vector file and not a surface reconstruction.
 
 **Accuracy is the open problem.** Across four seeds at 0.5 m voxels, pose error is 0.56 to 1.52 m (mean 0.92) and the median absolute elevation error on the aligned area is 0.32 to 1.01 m; the 2.5-D elevation map this replaced scored 1.13 to 1.50 m (mean 1.29) and 0.10 to 0.22 m. So horizontal pose is now as good as it was and elevation is three to five times worse, because the fused surface is quantised to 0.5 m voxels and a voxel needs two hits to count as occupied. Neither number is a survey: at metres, this is a reconstruction you can look at, not a deliverable where centimetres matter. `ASSUMPTIONS.md` lists the open defects.
+
+## Survey branch: one aircraft, a camera, a 3-D file
+
+This branch is a different product from the swarm on `main`. One aircraft, no ranging sensor, one
+job: fly a multi-pass survey, reconstruct the site from the imagery, hand back a 3-D file.
+
+**What is real here.** A camera model with field of view, resolution, ground sample distance against
+altitude and tilt, ground footprint and frame overlap (`swarm/camera.py`). A five-pass mission: two
+nadir passes at 25 m and 40 m and three oblique passes at 35 degrees from three headings
+(`swarm/mission.py`). A sensor set that a survey aircraft actually carries, fused by a Kalman filter:
+20 Hz IMU, 1 Hz GNSS at 1.5 m horizontal, a barometer, and visual odometry (`swarm/fusion.py`). Real
+feature-based visual odometry: Harris corners, normalised cross-correlation matching with a ratio
+test, and the eight-point algorithm inside RANSAC with Sampson-distance scoring (`swarm/vision.py`).
+Collect first, reconstruct afterwards (`swarm/reconstruct.py`).
+
+**What is approximation, and is labelled that way.** There is no multi-view stereo: every frame
+already carries a range per pixel from the render, so the reconstruction back-projects known depths
+instead of matching pixels to recover them. There is no bundle adjustment: the poses come from the
+sensor fusion and are never refined against the imagery. The image the detector runs on is a shading
+render of the true geometry with a procedural texture, not a photograph, so it has texture where a
+real camera would see a blank wall. The translation from two views is monocular and therefore
+scale-free; the scale is taken from the fused GNSS position.
+
+This is depth-and-pose fusion with real visual odometry, not photogrammetry. Calling it
+photogrammetry would be a lie.
+
+### The mission, measured
+
+| pass | altitude AGL | GSD | frames | forward overlap |
+| --- | --- | --- | --- | --- |
+| nadir-25m | 22.3 m | 6.8 mm | 42 | 0.70 |
+| nadir-40m | 37.2 m | 11.4 mm | 28 | 0.75 |
+| oblique-25m-x+ | 23.6 m | 7.2 mm | 40 | 0.74 |
+| oblique-25m-x- | 22.8 m | 7.0 mm | 41 | 0.75 |
+| oblique-30m-y+ | 27.5 m | 8.4 mm | 26 | 0.75 |
+
+One mission is 318 s of flight, 636 ticks, 177 frames, and 8 s of wall clock to collect on one core.
+
+### Sensor ablation, and what fusion is worth
+
+Same mission, same seed, each sensor set ablated. Pose error is against ground truth; surface error is
+the reconstructed top surface against the world's true surface, over the site interior.
+
+| pose source | pose error mean / max | surface median | surface RMSE | surface p90 | mission completed |
+| --- | --- | --- | --- | --- | --- |
+| ground truth | 0.00 / 0.00 m | 0.27 m | 5.07 m | 9.12 m | yes, 636 ticks |
+| IMU only | 55.80 / 58.94 m | 7.26 m | 23.94 m | 22.85 m | no, diverged |
+| IMU + GNSS + baro | 1.31 / 3.20 m | 9.41 m | 13.35 m | 20.38 m | yes, 638 ticks |
+| IMU + GNSS + baro + visual odometry | 15.01 / 48.66 m | 10.97 m | 13.67 m | 20.86 m | no, 1200 ticks |
+
+Two results worth stating plainly. GNSS is what makes the mission flyable at all: without it the
+estimate diverges and the aircraft chases it off the site. And visual odometry as implemented here
+makes the pose *worse*, not better, which is why it is not the default anywhere else in this repo:
+221 of 249 frame pairs were accepted with a median inlier ratio of 0.85, so the matching works, but a
+nadir view of near-planar ground is a degenerate case for the eight-point algorithm, the translation
+direction needs GNSS to disambiguate its sign, and its scale comes from the very estimate it is meant
+to correct. That is a real finding, not a bug I am hiding: fixing it needs depth triangulated from the
+imagery and a joint optimisation over all frames, which is the bundle adjustment this does not have.
+
+### The 3-D file
+
+`python3 survey_run.py dev 1` flies the mission, reconstructs it, and writes the surface. For the
+fused-pose run: 3.4 M points, a PLY of 65.6 MB, and a triangulated OBJ of 1.31 MB with 28,522
+vertices and 28,065 quads. Export takes 0.1 s; reconstruction takes 0.5 to 1.4 s.
+

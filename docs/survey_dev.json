@@ -1,0 +1,247 @@
+[
+ {
+  "seed": 0,
+  "pose_source": "truth",
+  "collect_s": 8.0,
+  "reconstruct_s": 0.5,
+  "collect": {
+   "ticks": 636,
+   "flight_s": 318.0,
+   "frames": 177,
+   "passes": [
+    {
+     "pass_name": "nadir-25m",
+     "frames": 42,
+     "gsd_mm_median": 6.8,
+     "fwd_overlap_median": 0.7,
+     "altitude_agl_median": 22.3,
+     "corners_median": 67
+    },
+    {
+     "pass_name": "nadir-40m",
+     "frames": 28,
+     "gsd_mm_median": 11.4,
+     "fwd_overlap_median": 0.75,
+     "altitude_agl_median": 37.2,
+     "corners_median": 63
+    },
+    {
+     "pass_name": "oblique-25m-x+",
+     "frames": 40,
+     "gsd_mm_median": 7.2,
+     "fwd_overlap_median": 0.74,
+     "altitude_agl_median": 23.6,
+     "corners_median": 65
+    },
+    {
+     "pass_name": "oblique-25m-x-",
+     "frames": 41,
+     "gsd_mm_median": 7.0,
+     "fwd_overlap_median": 0.75,
+     "altitude_agl_median": 22.8,
+     "corners_median": 66
+    },
+    {
+     "pass_name": "oblique-30m-y+",
+     "frames": 26,
+     "gsd_mm_median": 8.4,
+     "fwd_overlap_median": 0.75,
+     "altitude_agl_median": 27.5,
+     "corners_median": 63
+    }
+   ],
+   "gsd_mm": [
+    0.5,
+    12.3
+   ],
+   "pose_err_m": {
+    "mean": 0.0,
+    "max": 0.0
+   },
+   "vo": null
+  },
+  "surface": {
+   "cells": 25344,
+   "median_abs_m": 0.27,
+   "rmse_m": 5.07,
+   "p90_abs_m": 9.12
+  },
+  "views": {
+   "cells": 1756,
+   "mean": 1644.6,
+   "median": 632.0,
+   "min": 1,
+   "max": 31296
+  },
+  "points": 2896153
+ },
+ {
+  "seed": 0,
+  "pose_source": "imu",
+  "collect_s": 12.2,
+  "reconstruct_s": 0.8,
+  "collect": {
+   "ticks": 1200,
+   "flight_s": 600.0,
+   "frames": 301,
+   "passes": [
+    {
+     "pass_name": "nadir-25m",
+     "frames": 301,
+     "gsd_mm_median": 17.1,
+     "fwd_overlap_median": 1.0,
+     "altitude_agl_median": 56.0,
+     "corners_median": 64
+    }
+   ],
+   "gsd_mm": [
+    0.3,
+    109.3
+   ],
+   "pose_err_m": {
+    "mean": 55.8,
+    "max": 58.94
+   },
+   "vo": null
+  },
+  "surface": {
+   "cells": 6710,
+   "median_abs_m": 7.26,
+   "rmse_m": 23.94,
+   "p90_abs_m": 22.85
+  },
+  "views": {
+   "cells": 716,
+   "mean": 2579.1,
+   "median": 101.0,
+   "min": 1,
+   "max": 1306712
+  },
+  "points": 2550219
+ },
+ {
+  "seed": 0,
+  "pose_source": "imu+gnss",
+  "collect_s": 8.2,
+  "reconstruct_s": 0.7,
+  "collect": {
+   "ticks": 638,
+   "flight_s": 319.0,
+   "frames": 173,
+   "passes": [
+    {
+     "pass_name": "nadir-25m",
+     "frames": 42,
+     "gsd_mm_median": 6.8,
+     "fwd_overlap_median": 0.69,
+     "altitude_agl_median": 22.3,
+     "corners_median": 64
+    },
+    {
+     "pass_name": "nadir-40m",
+     "frames": 27,
+     "gsd_mm_median": 11.6,
+     "fwd_overlap_median": 0.75,
+     "altitude_agl_median": 37.9,
+     "corners_median": 64
+    },
+    {
+     "pass_name": "oblique-25m-x+",
+     "frames": 40,
+     "gsd_mm_median": 7.2,
+     "fwd_overlap_median": 0.74,
+     "altitude_agl_median": 23.5,
+     "corners_median": 64
+    },
+    {
+     "pass_name": "oblique-25m-x-",
+     "frames": 39,
+     "gsd_mm_median": 7.1,
+     "fwd_overlap_median": 0.74,
+     "altitude_agl_median": 23.1,
+     "corners_median": 62
+    },
+    {
+     "pass_name": "oblique-30m-y+",
+     "frames": 25,
+     "gsd_mm_median": 8.5,
+     "fwd_overlap_median": 0.75,
+     "altitude_agl_median": 27.9,
+     "corners_median": 61
+    }
+   ],
+   "gsd_mm": [
+    0.5,
+    12.5
+   ],
+   "pose_err_m": {
+    "mean": 1.31,
+    "max": 3.2
+   },
+   "vo": null
+  },
+  "surface": {
+   "cells": 25344,
+   "median_abs_m": 9.41,
+   "rmse_m": 13.35,
+   "p90_abs_m": 20.38
+  },
+  "views": {
+   "cells": 1836,
+   "mean": 1276.9,
+   "median": 803.0,
+   "min": 65,
+   "max": 14913
+  },
+  "points": 2819202
+ },
+ {
+  "seed": 0,
+  "pose_source": "imu+gnss+vo",
+  "collect_s": 17.3,
+  "reconstruct_s": 1.3,
+  "collect": {
+   "ticks": 1200,
+   "flight_s": 600.0,
+   "frames": 305,
+   "passes": [
+    {
+     "pass_name": "nadir-25m",
+     "frames": 305,
+     "gsd_mm_median": 7.0,
+     "fwd_overlap_median": 0.99,
+     "altitude_agl_median": 22.7,
+     "corners_median": 69
+    }
+   ],
+   "gsd_mm": [
+    0.5,
+    10.2
+   ],
+   "pose_err_m": {
+    "mean": 15.01,
+    "max": 48.66
+   },
+   "vo": {
+    "attempts": 304,
+    "accepted": 277,
+    "inlier_ratio_median": 0.93,
+    "matches_median": 29
+   }
+  },
+  "surface": {
+   "cells": 25280,
+   "median_abs_m": 10.97,
+   "rmse_m": 13.67,
+   "p90_abs_m": 20.86
+  },
+  "views": {
+   "cells": 1836,
+   "mean": 2769.3,
+   "median": 1530.5,
+   "min": 17,
+   "max": 59258
+  },
+  "points": 5465178
+ }
+]
