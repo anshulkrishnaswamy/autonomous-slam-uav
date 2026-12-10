@@ -65,10 +65,11 @@ def reconstruct(frames, vox=VOX, use_est=True):
     uniq, start, count = np.unique(flat_s, return_index=True, return_counts=True)
     zsum = np.add.reduceat(z_s, start)
     zmax = np.maximum.reduceat(z_s, start)
+    zmin = np.minimum.reduceat(z_s, start)
     mean = zsum / count
     keep = count >= MIN_POINTS
     grid = dict(shape=(ni, nj), index=uniq[keep], count=count[keep], height=mean[keep],
-                zmax=zmax[keep], voxel=vox)
+                zmax=zmax[keep], zmin=zmin[keep], voxel=vox)
     return dict(points=pts, grid=grid, views=views, frames_used=len(pts_all))
 
 
@@ -110,6 +111,42 @@ def surface_error(rec, world, use_est=True, max_spread=1.5, min_views=5):
     return out
 
 
+def edge_flat_split(rec, world, span_thresh=1.5):
+    """Surface error split into flat ground and structure edges, for the column representation.
+
+    A column at a structure edge holds two surfaces, ground at its bottom and structure at its top. The
+    error for such a column is the distance from the truth to the nearer of the two, which is what the
+    representation can actually claim; the height field could only offer its top."""
+    g = rec["grid"]
+    ni, nj = g["shape"]
+    ii = g["index"] // nj
+    jj = g["index"] % nj
+    x = (jj + 0.5) * g["voxel"]
+    y = (ii + 0.5) * g["voxel"]
+    ti = np.clip((y / RES).astype(int), 0, H - 1)
+    tj = np.clip((x / RES).astype(int), 0, W - 1)
+    truth = world.surface[ti, tj]
+    inside = (x > 1.0) & (x < W * RES - 1) & (y > 1.0) & (y < H * RES - 1)
+    p = np.pad(world.surface, 1, mode="edge")
+    grad = np.maximum.reduce([np.abs(p[:-2, 1:-1] - p[2:, 1:-1]), np.abs(p[1:-1, :-2] - p[1:-1, 2:])])
+    edge = grad[ti, tj] > 1.5
+    span = g["zmax"] - g["zmin"]
+    top_err = np.abs(g["zmax"] - truth)
+    near_err = np.minimum(np.abs(g["zmax"] - truth), np.abs(g["zmin"] - truth))
+    out = {}
+    for label, m in (("flat", inside & ~edge), ("edge", inside & edge)):
+        if m.sum() < 10:
+            out[label] = None
+            continue
+        out[label] = dict(cells=int(m.sum()),
+                          top_p50=round(float(np.median(top_err[m])), 2),
+                          top_p90=round(float(np.percentile(top_err[m], 90)), 2),
+                          near_p50=round(float(np.median(near_err[m])), 2),
+                          near_p90=round(float(np.percentile(near_err[m], 90)), 2))
+    out["span_over_1p5_frac"] = round(float((span > span_thresh).mean()), 3)
+    return out
+
+
 def viewpoints(rec, cell=1.0):
     """How many frames saw each 1 m cell of the site: the multi-view count that accuracy depends on."""
     v = rec["views"][rec["views"] > 0].astype(float)
@@ -137,6 +174,65 @@ def write_ply(path, pts, rgb=None):
             rec["r"], rec["g"], rec["b"] = rgb[:, 0], rgb[:, 1], rgb[:, 2]
             f.write(rec.tobytes())
     return os.path.getsize(path)
+
+
+def write_obj_columns(path, rec, step=0.3, max_faces=400000):
+    """OBJ of the column representation: a top surface from the cell tops, plus a vertical quad on
+    every cell edge whose two tops differ by more than `step`. That is what carries a wall face: the
+    height field dropped those cells, this emits the face between the two levels instead."""
+    g = rec["grid"]
+    ni, nj = g["shape"]
+    top = np.full((ni, nj), np.nan, np.float32)
+    bot = np.full((ni, nj), np.nan, np.float32)
+    ii = g["index"] // nj
+    jj = g["index"] % nj
+    top[ii, jj] = g["zmax"]
+    bot[ii, jj] = g["zmin"]
+    known = ~np.isnan(top)
+    v = g["voxel"]
+    verts = []
+    faces = []
+
+    def vid(i, j, z):
+        verts.append((i * v, j * v, float(z)))
+        return len(verts)
+
+    hz = 0
+    quads = 0
+    a = known[:-1, :-1] & known[1:, :-1] & known[:-1, 1:] & known[1:, 1:]
+    ii2, jj2 = np.nonzero(a)
+    for i, j in zip(ii2, jj2):
+        if quads >= max_faces:
+            break
+        v00 = vid(i, j, top[i, j]); v10 = vid(i + 1, j, top[i + 1, j])
+        v11 = vid(i + 1, j + 1, top[i + 1, j + 1]); v01 = vid(i, j + 1, top[i, j + 1])
+        faces.append((v00, v10, v11, v01)); quads += 1
+    # vertical faces along each cell edge where the two tops differ
+    for di, dj in ((1, 0), (0, 1)):
+        i0 = slice(0, ni - di); j0 = slice(0, nj - dj)
+        i1 = slice(di, ni); j1 = slice(dj, nj)
+        ok = known[i0, j0] & known[i1, j1]
+        dz = np.abs(top[i1, j1] - top[i0, j0])
+        sel = ok & (dz > step)
+        for i, j in zip(*np.nonzero(sel)):
+            if hz >= max_faces:
+                break
+            za, zb = float(top[i, j]), float(top[i + di, j + dj])
+            if di:
+                p0 = vid(i + 1, j, za); p1 = vid(i + 1, j + 1, za)
+                p2 = vid(i + 1, j + 1, zb); p3 = vid(i + 1, j, zb)
+            else:
+                p0 = vid(i, j + 1, za); p1 = vid(i + 1, j + 1, za)
+                p2 = vid(i + 1, j + 1, zb); p3 = vid(i, j + 1, zb)
+            faces.append((p0, p1, p2, p3)); hz += 1
+    os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+    with open(path, "w") as f:
+        f.write("# reconstructed surface, column representation: %d cells, %d vertical faces\n" % (int(known.sum()), hz))
+        for x, y, z in verts:
+            f.write("v %.3f %.3f %.3f\n" % (x, y, z))
+        for q in faces:
+            f.write("f %d %d %d %d\n" % q)
+    return os.path.getsize(path), len(verts), len(faces), hz
 
 
 def write_obj(path, rec, max_cells=400000):
