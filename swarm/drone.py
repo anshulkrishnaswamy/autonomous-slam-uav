@@ -5,12 +5,13 @@ Yaw is rate-limited and flown, but the lidar is 360 degrees and compass-referenc
 from collections import deque
 import numpy as np
 from .world import RES, GW as W, GH as H, CEIL, CLEAR, FLY_MAX
-from .slam import Grid, Scan, match, NONE, relief_of
+from .slam import Vox, Scan, match, relief_of, pack, unpack
 from .align import correlate, accept, shift2d
 from .dynamics import Quad, DT, VMAX, VZMAX
 
 SUB = int(round(0.5 / DT))      # physics steps per swarm tick (tick = 0.5 s)
 TAKEOFF_TICKS = 8
+DELTA_CAP = int(__import__('os').environ.get('DELTA_CAP', 4000))   # voxels per map broadcast
 
 
 def dist_to_polyline(p, pts):
@@ -38,9 +39,9 @@ class Drone:
         self.z_launch = float(self.est[2])
         self.zbias = 0.0
         self.zc = 0.0
-        self.grid = Grid()
+        self.grid = Vox()
         self.view_known = np.zeros((H, W), bool)
-        self.view_top = np.full((H, W), NONE, np.float32)
+        self.view_top = np.full((H, W), -99.0, np.float32)
         self.view_marg = np.zeros((H, W), np.float32)
         self.hazards = {}
         self.trail = []
@@ -48,7 +49,7 @@ class Drone:
         self.goal = None
         self.task_id = 0
         self.peers = {}
-        self.peer_top, self.peer_n, self.peer_T = {}, {}, {}
+        self.peer_top, self.peer_n, self.peer_T, self.peer_vox = {}, {}, {}, {}
         self.path = []
         self.plan_pos = self.est[:2].copy()
         self.target = None
@@ -63,18 +64,22 @@ class Drone:
         self.nodes, self.seq_edges, self.loop_edges = [], [], []
         self.last_lc = -999
         self.closures = 0
+        self.sent_vox, self.sent_msgs = 0, 0
         self.log = dict(xt_est=[], xt_true=[], slam_xy=[], slam_z=[], spd=[])
         self.req_alt = self.est[2]
         mesh.register(did, self.quad.p)
 
     # ---- merged view: own map plus aligned peer maps ------------------------------------
     def build_view(self):
-        kn, top = self.grid.filled()
+        top, kn = self.grid.height()
+        vt, cnt, _ = self.grid.top()
+        kn = (kn > 0) | (cnt > 0)
+        top = np.where(cnt > 0, np.maximum(vt, top), top)
         top = top.copy(); kn = kn.copy()
         for src, T in self.peer_T.items():
             if T is None:
                 continue
-            pt = shift2d(self.peer_top[src], T[0], T[1], NONE) + T[2]
+            pt = shift2d(self.peer_top[src], T[0], T[1], -99.0) + T[2]
             pk = shift2d(self.peer_n[src], T[0], T[1], 0) > 0
             take = pk & ~kn
             top[take] = pt[take]
@@ -86,7 +91,7 @@ class Drone:
 
     def _align_peers(self, tick):
         for src in list(self.peer_top):
-            res = correlate(self.peer_top[src], self.peer_n[src], self.grid.top, self.grid.n)
+            res = correlate(self.peer_top[src], self.peer_n[src], self.grid.base, self.grid.top()[1])
             if accept(res):
                 self.peer_T[src] = (res[0], res[1], res[4])
 
@@ -207,12 +212,12 @@ class Drone:
         if not cands:
             return
         m = min(cands, key=lambda k: np.hypot(*(self.nodes[k]["p"][:2] - pn[:2])))
-        g = Grid()
+        g = Vox()
         for k in range(max(0, m - 2), min(n - 40, m + 3)):
-            nd = self.nodes[k]
-            g.integrate(nd["p"][0], nd["p"][1], nd["p"][2], nd["scan"])
+            g.integrate(self.nodes[k]["p"], self.nodes[k]["scan"])
         cur = self.nodes[n]
-        dx, dy, _, _ = match(g, pn, cur["scan"], search=1.5, step=0.25, pen=1.0, gain=12.0)
+        _ht, _hk = g.height()
+        dx, dy, _, _ = match(_ht, _hk, pn, cur["scan"], search=1.5, step=0.25, pen=1.0, gain=12.0)
         self.last_lc = tick
         if dx == 0 and dy == 0:
             return
@@ -240,9 +245,9 @@ class Drone:
         for nd, p in zip(self.nodes, X):
             nd["p"][:2] = p
         self.est[:2] = self.nodes[-1]["p"][:2]
-        self.grid = Grid()
+        self.grid = Vox()
         for nd in self.nodes:
-            self.grid.integrate(nd["p"][0], nd["p"][1], nd["p"][2], nd["scan"])
+            self.grid.integrate(nd["p"], nd["scan"])
         self.trail = [nd["p"].copy() for nd in self.nodes]
 
     # ---- flight -----------------------------------------------------------------------------
@@ -345,11 +350,12 @@ class Drone:
         r, hit = self.world.lidar(self.quad.p)
         scan = Scan.from_ranges(r, hit)
         if self.slam_on:
-            dx, dy, dz, _ = match(self.grid, self.est, scan)
+            _ht, _hk = self.grid.height()
+            dx, dy, dz, _ = match(_ht, _hk, self.est, scan)
             self.est[:2] += np.array([dx, dy])
             self.est[2] += 0.4 * dz
             self.zc += 0.4 * dz
-        self.grid.integrate(self.est[0], self.est[1], self.est[2], scan)
+        self.grid.integrate(self.est, scan)
         self.mesh.move(self.id, self.quad.p)
         self.trail.append(self.est.copy())
         if self.nodes:
@@ -374,10 +380,13 @@ class Drone:
             target=None if self.target is None else [round(float(self.target[0]), 1), round(float(self.target[1]), 1)],
             batt=round(float(self.battery), 1), task=self.task_id))
         if tick % 4 == 0:
-            delta = self.grid.take_delta(rng=self.rng)
-            if delta:
+            idx, vals = self.grid.take_delta(cap=DELTA_CAP, rng=self.rng)
+            if len(idx):
                 self.seq += 1
-                self.mesh.broadcast(self.id, dict(type="cells", src=self.id, seq=self.seq, t=tick, cells=delta))
+                body = pack(idx, vals)
+                self.sent_vox += len(idx); self.sent_msgs += 1
+                self.mesh.broadcast(self.id, dict(type="cells", src=self.id, seq=self.seq, t=tick,
+                                                  vox=body, n=int(len(idx))))
 
     def _on_msg(self, m):
         src = m["src"]
@@ -387,13 +396,13 @@ class Drone:
             self.peers[src] = dict(pose=m["pose"], target=m.get("target"))
         elif m["type"] == "cells":
             if src not in self.peer_top:
-                self.peer_top[src] = np.full((H, W), NONE, np.float32)
+                self.peer_vox[src] = Vox()
+                self.peer_top[src] = np.full((H, W), -99.0, np.float32)
                 self.peer_n[src] = np.zeros((H, W), np.uint8)
                 self.peer_T[src] = None
-            ft, fn = self.peer_top[src].ravel(), self.peer_n[src].ravel()
-            for k, v in m["cells"]:
-                ft[k] = v / 10.0
-                fn[k] = 1
+            idx, vals = unpack(m["vox"])
+            self.peer_vox[src].apply_delta(idx, vals)
+            self.peer_top[src], self.peer_n[src], _ = self.peer_vox[src].top()
         elif m["type"] == "task" and m["dst"] == self.id and m["task"] > self.task_id:
             self.task_id = m["task"]
             self.goal = tuple(m["goal"]) if m["goal"] else None

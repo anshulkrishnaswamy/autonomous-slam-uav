@@ -1,128 +1,183 @@
-"""2.5-D elevation mapping and correlative scan-to-map matching (x, y plus a z offset).
+"""3-D occupancy mapping and scan matching.
 
-Map choice: a 2.5-D elevation map (one top-surface height per 0.5 m cell plus a hit count),
-not a 3-D occupancy grid. Reasons: the world and the lidar only produce top surfaces and wall
-faces, there are no overhangs or bridges to represent; 160 x 120 cells of one float is about
-50x smaller than a 160 x 120 x 40 voxel grid, which matters because maps are gossiped over a lossy
-radio; and a drone planning at altitude needs exactly "how tall is the thing under me".
-Cost: it cannot represent anything with free space under it. [ASSUMED]"""
+Map: a full 3-D voxel occupancy grid at 0.5 m, log-odds in int8. The output of the system is a
+3-D vector file, so the map has to be volumetric: an elevation map cannot describe a wall face, an
+underside or a doorway. Cost: 48 x 120 x 160 = 921,600 voxels = 0.9 MB per drone at int8 (plus the
+same again to track what has already been broadcast), and map deltas are large enough to matter on a
+lossy radio (see README).
+
+Scan matching still works on the map's top-surface projection: a drone flying at altitude mostly sees
+ground and wall tops, and the projected height field carries that constraint without a 3-D search.
+"""
+import base64
+import os
 import numpy as np
 from .world import RES, GW as W, GH as H, MAX_RANGE, AZ, EL, STEEP
 
-NONE = -99.0
-JUMP = 0.5          # a hit this far above the stored top raises it (sees a taller thing)
+S = max(1, int(round(float(os.environ.get("VOX_RES", 0.5)) / RES)))   # integer stride in 0.5 m cells
+VOX = S * RES                                                        # voxel edge actually used (m); 0.5, 1.0, 1.5, 2.0
+NVX, NVY, NVZ = W // S, H // S, 48 // S        # voxels per axis
+NZ = NVZ
+VW = NVX * NVY * NVZ
+L_MAX, L_MIN = 6, -6
 PEN, GAIN = 6.0, 3.0
 WS, WH = 0.1, 3.0     # weights of the ground-elevation term and the wall-relief term
+STEP = 0.25           # ray marching step (m)
+OCC_T = 2             # a voxel counts as occupied after this many hits (single stray returns are dropped)
 
 
 class Scan:
-    """Hit points relative to the drone (own frame axes): hx, hy, hz and a steep flag."""
-    def __init__(self, hx, hy, hz, steep):
-        self.hx, self.hy, self.hz, self.steep = hx, hy, hz, steep
+    """One lidar scan: unit directions, ranges, hit flags and the hit points in the drone's frame."""
+    def __init__(self, dx, dy, dz, r, hit):
+        self.dx, self.dy, self.dz, self.r, self.hit = dx, dy, dz, r, hit
+        ce, se = np.cos(EL), np.sin(EL)
+        rr = np.where(hit, r, 0.0)
+        push = np.where(STEEP[None, :], 0.0, 0.2)      # shallow hits land on a wall face: nudge into the cell
+        self.hx = rr * ce[None, :] * np.cos(AZ)[:, None] + push * np.cos(AZ)[:, None]
+        self.hy = rr * ce[None, :] * np.sin(AZ)[:, None] + push * np.sin(AZ)[:, None]
+        self.hz = rr * se[None, :] * np.ones_like(self.hx)
+        self.steep = np.broadcast_to(STEEP[None, :], r.shape).copy()
 
     @staticmethod
     def from_ranges(r, hit):
         ce, se = np.cos(EL), np.sin(EL)
-        hx = (r * ce[None, :] * np.cos(AZ)[:, None])
-        hy = (r * ce[None, :] * np.sin(AZ)[:, None])
-        hz = r * se[None, :] * np.ones_like(hx)
-        push = np.where(STEEP[None, :], 0.0, 0.2)       # shallow hits land on a wall face: nudge into the cell
-        hx = hx + push * np.cos(AZ)[:, None]
-        hy = hy + push * np.sin(AZ)[:, None]
-        st = np.broadcast_to(STEEP[None, :], hx.shape)
-        # interpolate between neighbouring elevation beams on the same azimuth when both hit the
-        # same smooth surface, so the ground is covered between the lidar rings
-        X, Y, Z, S = [hx[hit]], [hy[hit]], [hz[hit]], [st[hit]]
-        both = hit[:, :-1] & hit[:, 1:]
-        dxy = np.hypot(hx[:, 1:] - hx[:, :-1], hy[:, 1:] - hy[:, :-1])
-        dz = np.abs(hz[:, 1:] - hz[:, :-1])
-        ok = both & (dxy < 7.0) & (dz < 1.5) & st[:, :-1] & st[:, 1:]
-        for f in (0.2, 0.4, 0.6, 0.8):
-            X.append(((1 - f) * hx[:, :-1] + f * hx[:, 1:])[ok])
-            Y.append(((1 - f) * hy[:, :-1] + f * hy[:, 1:])[ok])
-            Z.append(((1 - f) * hz[:, :-1] + f * hz[:, 1:])[ok])
-            S.append(np.ones(ok.sum(), bool))
-        return Scan(np.concatenate(X), np.concatenate(Y), np.concatenate(Z), np.concatenate(S))
+        dx = np.broadcast_to((ce[None, :] * np.cos(AZ)[:, None]), r.shape).copy()
+        dy = np.broadcast_to((ce[None, :] * np.sin(AZ)[:, None]), r.shape).copy()
+        dz = np.broadcast_to(se[None, :], r.shape).copy()
+        return Scan(dx, dy, dz, r, hit)
 
 
-class Grid:
+class Vox:
     def __init__(self):
-        self.top = np.full((H, W), NONE, np.float32)
-        self.n = np.zeros((H, W), np.uint8)
-        self.sent = np.full((H, W), NONE, np.float32)    # last value broadcast, for deltas
-        self._sm = None
+        self.h = np.zeros((NZ, NVY, NVX), np.uint8)      # hit count per voxel
+        self.zs = np.zeros((H, W), np.float32)           # sum of steep-hit heights per column (0.5 m grid)
+        self.zc = np.zeros((H, W), np.uint16)            # number of steep hits per column
+        self.sent = np.zeros((NZ, NVY, NVX), np.uint8)   # last value broadcast (delta tracking)
+        self._top = None
+
+    # ---- geometry ------------------------------------------------------------------
+    @staticmethod
+    def index(px, py, pz):
+        j = (px / VOX).astype(int)
+        i = (py / VOX).astype(int)
+        k = (pz / VOX).astype(int)
+        ok = (i >= 0) & (i < NVY) & (j >= 0) & (j < NVX) & (k >= 0) & (k < NZ)
+        return k * (NVY * NVX) + i * NVX + j, ok
+
+    def integrate(self, pos, scan):
+        """Mark free along every ray and occupied at every hit (log-odds, clipped)."""
+        x, y, z = pos
+        n = int(MAX_RANGE / STEP)
+        s = np.arange(1, n + 1) * STEP                       # (n,)
+        rmax = np.where(scan.hit, scan.r, MAX_RANGE)
+        use = s[None, :] < (rmax.ravel()[:, None] - 0.3)
+        ddx, ddy, ddz = scan.dx.ravel()[:, None], scan.dy.ravel()[:, None], scan.dz.ravel()[:, None]
+        dx = (ddx * s[None, :]).ravel()
+        dy = (ddy * s[None, :]).ravel()
+        dz = (ddz * s[None, :]).ravel()
+        m = use.ravel()
+        hk, hok = self.index(x + scan.hx[scan.hit], y + scan.hy[scan.hit], z + scan.hz[scan.hit])
+        hf = self.h.reshape(-1)
+        np.add.at(hf, hk[hok], 1)                        # saturating hit count
+        np.minimum(hf, 255, out=hf)
+        st = scan.steep[scan.hit]                        # mean height layer for scan matching
+        if st.any():
+            px = x + scan.hx[scan.hit][st]; py = y + scan.hy[scan.hit][st]; pz = z + scan.hz[scan.hit][st]
+            j = (px / RES).astype(int); i = (py / RES).astype(int)
+            ok = (i >= 0) & (i < H) & (j >= 0) & (j < W)
+            np.add.at(self.zs, (i[ok], j[ok]), pz[ok])
+            np.add.at(self.zc, (i[ok], j[ok]), 1)
+        self._top = None
+
+    def occupied(self, thr=OCC_T):
+        return self.h >= thr
+
+    # ---- projections ---------------------------------------------------------------
+    def top(self):
+        """Top-surface projection: highest occupied voxel per column, plus its height and a count.
+        Used for display, alignment and 2-D scan matching."""
+        if self._top is None:
+            occ = self.occupied()
+            has = occ.any(axis=0)
+            k = NZ - 1 - np.argmax(occ[::-1], axis=0)          # highest occupied voxel
+            kb = np.argmax(occ, axis=0)                        # lowest occupied voxel
+            top = np.where(has, (k + 0.5) * VOX, -99.0).astype(np.float32)
+            base = np.where(has, (kb + 0.5) * VOX, -99.0).astype(np.float32)
+            n = occ.sum(axis=0).astype(np.uint8)
+            if S > 1:                      # planning and alignment stay on the 0.5 m grid
+                top = np.repeat(np.repeat(top, S, 0), S, 1)[:H, :W]
+                base = np.repeat(np.repeat(base, S, 0), S, 1)[:H, :W]
+                n = np.repeat(np.repeat(n, S, 0), S, 1)[:H, :W]
+            self._top = (top, n, base)
+        return self._top
 
     @property
-    def known(self):
-        return self.n > 0
+    def top_h(self):
+        return self.top()[0]
 
-    def integrate(self, x, y, z, scan):
-        px, py, pz = x + scan.hx, y + scan.hy, z + scan.hz
-        j = (px / RES).astype(int); i = (py / RES).astype(int)
-        ok = (i >= 0) & (i < H) & (j >= 0) & (j < W)
-        i, j, pz, st = i[ok], j[ok], pz[ok], scan.steep[ok]
-        if not len(i):
-            return
-        k = i * W + j
-        uk, inv = np.unique(k, return_inverse=True)
-        zmax = np.full(len(uk), -1e9); np.maximum.at(zmax, inv, pz)
-        ssum = np.bincount(inv, weights=np.where(st, pz, 0.0), minlength=len(uk))
-        scnt = np.bincount(inv, weights=st.astype(float), minlength=len(uk))
-        has = scnt > 0
-        zs = np.where(has, ssum / np.maximum(scnt, 1), zmax)
-        top = self.top.ravel(); n = self.n.ravel()
-        cur = top[uk]; new = n[uk] == 0
-        upd = np.where(new, zs, cur)
-        upd = np.where(~new & has, cur + 0.3 * (zs - cur), upd)
-        upd = np.where(~new & (zmax > upd + JUMP), zmax, upd)
-        top[uk] = upd
-        n[uk] = np.minimum(n[uk].astype(int) + 1, 255)
-        self._sm = None
+    @property
+    def top_n(self):
+        return self.top()[1]
 
-    # ---- derived layers ------------------------------------------------------------
-    def filled(self):
-        """Known mask and top heights with one-cell holes filled from their neighbours."""
-        kn = self.n > 0
-        t = np.where(kn, self.top, 0.0)
+    @property
+    def base(self):
+        return self.top()[2]
+
+    def height(self):
+        """Mean steep-hit height per column with one-cell holes filled; used by scan matching."""
+        kn = self.zc > 0
+        t = np.where(kn, self.zs / np.maximum(self.zc, 1), 0.0).astype(np.float32)
         pk = np.pad(kn.astype(np.float32), 1); pt = np.pad(t, 1)
         cnt = pk[:-2, 1:-1] + pk[2:, 1:-1] + pk[1:-1, :-2] + pk[1:-1, 2:]
         sm = pt[:-2, 1:-1] + pt[2:, 1:-1] + pt[1:-1, :-2] + pt[1:-1, 2:]
         fill = ~kn & (cnt >= 3)
-        top = np.where(fill, sm / np.maximum(cnt, 1), np.where(kn, self.top, NONE))
-        return kn | fill, top.astype(np.float32)
+        top = np.where(fill, sm / np.maximum(cnt, 1), np.where(kn, t, -99.0))
+        return top.astype(np.float32), (kn | fill).astype(np.uint8)
 
-    def relief(self, top=None, known=None, r=4):
-        """Height above the lowest known cell within r cells: bumps up on walls, ridges, boxes."""
-        if known is None:
-            known, top = self.filled()
-        return relief_of(top, known, r)
+    @property
+    def known(self):
+        return self.top()[1] > 0
 
-    def smooth(self):
-        """Blurred top and relief for matching, cached until the next integrate()."""
-        if self._sm is None:
-            kn, top = self.filled()
-            t = np.where(kn, top, 0.0); k = kn.astype(np.float32)
-            for _ in range(2):
-                pt, pk = np.pad(t, 1, mode="edge"), np.pad(k, 1, mode="edge")
-                t = (2 * t + pt[:-2, 1:-1] + pt[2:, 1:-1] + pt[1:-1, :-2] + pt[1:-1, 2:]) / 6.0
-                k = (2 * k + pk[:-2, 1:-1] + pk[2:, 1:-1] + pk[1:-1, :-2] + pk[1:-1, 2:]) / 6.0
-            Ts = np.where(k > 0.2, t / np.maximum(k, 1e-6), np.nan).astype(np.float32)
-            rel = self.relief(top, kn)
-            R = np.clip(rel, 0, 6) / 6.0
-            for _ in range(2):
-                p = np.pad(R, 1, mode="edge")
-                R = (2 * R + p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 6.0
-            self._sm = (Ts, R.astype(np.float32))
-        return self._sm
+    def nbytes(self):
+        return self.h.nbytes + self.sent.nbytes
 
-    def take_delta(self, cap=400, rng=None, thresh=0.3):
-        """Cells whose top changed by more than thresh since last sent, as [index, top*10]."""
-        ch = (self.n > 0) & (np.abs(self.top - self.sent) > thresh)
-        idx = np.flatnonzero(ch.ravel())
-        if len(idx) > cap:
-            idx = (rng or np.random.default_rng(0)).choice(idx, cap, replace=False)
-        self.sent.ravel()[idx] = self.top.ravel()[idx]
-        return [[int(k), int(round(float(v) * 10))] for k, v in zip(idx, self.top.ravel()[idx])]
+    # ---- gossip deltas --------------------------------------------------------------
+    def take_delta(self, cap=4000, rng=None, thresh=0):
+        """Voxels whose log-odds changed since the last broadcast, packed as uint32 index + int8 value."""
+        ch = np.flatnonzero((self.h != self.sent).reshape(-1))
+        if len(ch) > cap:
+            ch = (rng or np.random.default_rng(0)).choice(ch, cap, replace=False)
+            ch.sort()
+        vals = self.h.reshape(-1)[ch]
+        self.sent.reshape(-1)[ch] = vals
+        return ch.astype(np.uint32), vals.astype(np.uint8)
+
+    def apply_delta(self, idx, vals):
+        self.h.reshape(-1)[idx] = vals
+        self._top = None
+
+
+def pack(idx, vals):
+    """Wire format: base64 of (uint32 index, uint8 hit count) pairs - 5 bytes per voxel, ~6.7 bytes of JSON."""
+    b = np.empty(len(idx) * 5, np.uint8)
+    b[0::5] = idx.view(np.uint8).reshape(-1, 4)[:, 0]
+    b[1::5] = idx.view(np.uint8).reshape(-1, 4)[:, 1]
+    b[2::5] = idx.view(np.uint8).reshape(-1, 4)[:, 2]
+    b[3::5] = idx.view(np.uint8).reshape(-1, 4)[:, 3]
+    b[4::5] = vals.view(np.uint8)
+    return base64.b64encode(b.tobytes()).decode("ascii")
+
+
+def unpack(s):
+    b = np.frombuffer(base64.b64decode(s), np.uint8)
+    n = len(b) // 5
+    idx = np.empty(n, np.uint32)
+    idx.view(np.uint8).reshape(-1, 4)[:, 0] = b[0::5][:n]
+    idx.view(np.uint8).reshape(-1, 4)[:, 1] = b[1::5][:n]
+    idx.view(np.uint8).reshape(-1, 4)[:, 2] = b[2::5][:n]
+    idx.view(np.uint8).reshape(-1, 4)[:, 3] = b[3::5][:n]
+    vals = b[4::5][:n].view(np.uint8)
+    return idx, vals
 
 
 def relief_of(top, known, r=4):
@@ -146,32 +201,53 @@ def _bilinear(m, px, py):
             + m[i0 + 1, j0] * (1 - fu) * fv + m[i0 + 1, j0 + 1] * fu * fv)
 
 
-def match(grid, e, scan, search=0.2, step=0.1, pen=None, gain=None):
-    """Find (dx, dy, dz) correcting the estimated pose e=(x,y,z) so the scan agrees with the map.
-    Steep returns (ground, roofs) are compared with the map's elevations; shallow returns (wall
-    faces) are scored against the map's relief. dz is the median elevation residual.
-    Returns (dx, dy, dz, score). All-zero when the evidence is weak."""
-    if grid.known.sum() < 300:
+def _smooth(top, known):
+    t = np.where(known, top, 0.0); k = known.astype(np.float32)
+    for _ in range(2):
+        pt, pk = np.pad(t, 1, mode="edge"), np.pad(k, 1, mode="edge")
+        t = (2 * t + pt[:-2, 1:-1] + pt[2:, 1:-1] + pt[1:-1, :-2] + pt[1:-1, 2:]) / 6.0
+        k = (2 * k + pk[:-2, 1:-1] + pk[2:, 1:-1] + pk[1:-1, :-2] + pk[1:-1, 2:]) / 6.0
+    Ts = np.where(k > 0.2, t / np.maximum(k, 1e-6), np.nan).astype(np.float32)
+    R = np.clip(relief_of(top, known), 0, 6) / 6.0
+    for _ in range(2):
+        p = np.pad(R, 1, mode="edge")
+        R = (2 * R + p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 6.0
+    return Ts, R.astype(np.float32)
+
+
+class TopView:
+    """Cached smoothed projection of a voxel grid, for matching."""
+    def __init__(self, top, n):
+        self.Ts, self.R = _smooth(top, n > 0)
+        self.known = n > 0
+
+
+def match(top, n, e, scan, search=0.2, step=0.1, pen=None, gain=None, cache=None):
+    """Correlative scan matching against the top-surface projection of the voxel map.
+    Returns (dx, dy, dz, score); all zero when the evidence is weak."""
+    if (n > 0).sum() < 300:
         return 0.0, 0.0, 0.0, 0.0
-    Ts, R = grid.smooth()
+    tv = cache if cache is not None else TopView(top, n)
+    Ts, R = tv.Ts, tv.R
     st = scan.steep
     hx, hy, hz = scan.hx, scan.hy, scan.hz
     sx, sy, sz = hx[st], hy[st], hz[st]
     wx, wy = hx[~st], hy[~st]
     if len(sx) < 25 and len(wx) < 6:
         return 0.0, 0.0, 0.0, 0.0
-    # pull the points' rows to a manageable number
     if len(sx) > 300:
         k = np.linspace(0, len(sx) - 1, 300).astype(int); sx, sy, sz = sx[k], sy[k], sz[k]
     if len(wx) > 150:
         k = np.linspace(0, len(wx) - 1, 150).astype(int); wx, wy = wx[k], wy[k]
     CAP = 0.8
-    r0 = e[2] + sz - _bilinear(np.nan_to_num(Ts, nan=0.0), e[0] + sx, e[1] + sy)
-    flat = _bilinear(R, e[0] + sx, e[1] + sy) < 0.06          # only flat, well-mapped ground informs z
-    v0 = (~np.isnan(_bilinear(Ts, e[0] + sx, e[1] + sy)) & flat) if len(sx) else np.array([], bool)
-    dzm = float(np.median(r0[v0])) if v0.sum() >= 25 else 0.0
-    dzm = float(np.clip(dzm, -0.4, 0.4))
     Tz = np.nan_to_num(Ts, nan=1e3)
+    if len(sx):
+        t0 = _bilinear(Tz, e[0] + sx, e[1] + sy)
+        flat = _bilinear(R, e[0] + sx, e[1] + sy) < 0.06       # only flat, well-mapped ground informs z
+        v0 = (t0 < 500) & flat
+        dzm = float(np.clip(np.median(e[2] + sz[v0] - t0[v0]), -0.4, 0.4)) if v0.sum() >= 25 else 0.0
+    else:
+        v0 = np.array([], bool); dzm = 0.0
 
     def score(dx, dy):
         s = 0.0
@@ -185,12 +261,11 @@ def match(grid, e, scan, search=0.2, step=0.1, pen=None, gain=None):
 
     best = (-1e18, 0.0, 0.0)
     base = score(0.0, 0.0)
-    offs = np.round(np.arange(-search, search + 1e-9, step), 3)
-    for dx in offs:
-        for dy in offs:
+    for dx in np.round(np.arange(-search, search + 1e-9, step), 3):
+        for dy in np.round(np.arange(-search, search + 1e-9, step), 3):
             sc = score(dx, dy)
             if sc > best[0]:
                 best = (sc, dx, dy)
     ok = best[0] - base >= (GAIN if gain is None else gain)
-    dz = -dzm if v0.sum() >= 25 else 0.0     # estimate too high by dzm -> lower it
+    dz = -dzm if v0.sum() >= 25 else 0.0
     return (best[1] if ok else 0.0), (best[2] if ok else 0.0), dz, float(best[0])

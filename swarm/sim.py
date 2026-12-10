@@ -66,6 +66,7 @@ class Sim:
                    pose_err_z_mean_m=round(float(np.mean(ez)), 2),
                    collisions=sum(d.collisions for d in self.drones),
                    loop_closures=sum(d.closures for d in self.drones),
+                   delta_vox_mean=round(sum(d.sent_vox for d in self.drones) / max(1, sum(d.sent_msgs for d in self.drones)), 1),
                    mesh=dict(mesh.stats, bytes_per_tick=round(mesh.stats["bytes"] / max(1, self.t)), **mesh.report()))
         ro = self._ref_off()
         out["aligned_drones"] = len(self.gcs.T)
@@ -73,6 +74,7 @@ class Sim:
             out.update(coverage=0.0, obstacle_iou=0.0, elev_med_abs_m=None, elev_rmse_m=None, elev_rmse_low_m=None, align_err_m=None, align_z_err_m=None)
             return out
         top, known = self.gcs.fused()
+        known = known.astype(bool)          # fused() returns a uint8 count; masks must be bool
         inb, oi, oj = self._inbox(ro)
         out["coverage"] = round(float((known & inb).sum() / inb.sum()), 3)
         truth_top = self._world_in_ref(ro, self.world.surface) + ro[2]
@@ -109,6 +111,7 @@ class Sim:
     def state(self, include_truth=False):
         ro = self._ref_off()
         top, known = self.gcs.fused()
+        known = known.astype(bool)
         idx = np.flatnonzero(known.ravel())
         cells = [[int(k), int(round(float(top.ravel()[k]) * 10))] for k in idx]
         ds = []

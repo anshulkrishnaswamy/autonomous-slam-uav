@@ -1,6 +1,6 @@
-"""Live simulation + operator API + static viewer, standard library only.
+"""Live simulation + ground station API + static viewer, standard library only.
 GET  /state[?truth=1]      fused picture, tracks, links, metrics
-POST /task  {drone,x,y}    operator tasking, sent over the lossy mesh
+POST /task  {drone,x,y}    tasking, sent over the lossy mesh
 POST /clear {drone}        cancel a task
 POST /reset                restart the simulation
 """
@@ -59,7 +59,7 @@ class H(BaseHTTPRequestHandler):
             ids = [d.id for d in sim.drones]
             if u == "/task" and body.get("drone") in ids:
                 ok = sim.gcs.task(body["drone"], [float(body["x"]), float(body["y"])])
-                self._json({"ok": ok} if ok else {"ok": False, "error": "drone map not aligned to the operator picture yet"}, 200 if ok else 409)
+                self._json({"ok": ok} if ok else {"ok": False, "error": "drone map not aligned to the fused picture yet"}, 200 if ok else 409)
             elif u == "/clear" and body.get("drone") in ids:
                 sim.gcs.task(body["drone"], None)
                 self._json({"ok": True})

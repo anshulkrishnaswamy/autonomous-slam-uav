@@ -3,7 +3,7 @@ Horizontal shift by FFT cross-correlation of the relief layers (yaw assumed know
 vertical offset as the median ground-height difference over the overlap."""
 import numpy as np
 from .world import GW, GH
-from .slam import NONE, relief_of
+from .slam import relief_of
 
 
 def shift2d(a, di, dj, fill=0.0):
@@ -13,6 +13,17 @@ def shift2d(a, di, dj, fill=0.0):
     sj0, sj1 = max(0, -dj), min(a.shape[1], a.shape[1] - dj)
     if si1 > si0 and sj1 > sj0:
         out[si0 + di:si1 + di, sj0 + dj:sj1 + dj] = a[si0:si1, sj0:sj1]
+    return out
+
+
+def shift3d(a, di, dj, dk):
+    """Shift a (NZ, H, W) voxel array by (di, dj, dk) cells, dropping what leaves the grid."""
+    out = np.zeros_like(a)
+    z0, z1 = max(0, -dk), min(a.shape[0], a.shape[0] - dk)
+    i0, i1 = max(0, -di), min(a.shape[1], a.shape[1] - di)
+    j0, j1 = max(0, -dj), min(a.shape[2], a.shape[2] - dj)
+    if z1 > z0 and i1 > i0 and j1 > j0:
+        out[z0 + dk:z1 + dk, i0 + di:i1 + di, j0 + dj:j1 + dj] = a[z0:z1, i0:i1, j0:j1]
     return out
 
 
@@ -49,7 +60,7 @@ def correlate(peer_top, peer_n, own_top, own_n, max_shift=70, min_cells=40):
     if abs(di) > max_shift or abs(dj) > max_shift:
         return None
     # vertical offset: ground cells (low relief) known in both
-    pt, pn = shift2d(peer_top, di, dj, NONE), shift2d(peer_n, di, dj, 0)
+    pt, pn = shift2d(peer_top, di, dj, -99.0), shift2d(peer_n, di, dj, 0)
     prel = shift2d(rb, di, dj, 9.0)
     ov = (pn > 0) & (own_n > 0) & (prel < 0.4) & (ra < 0.4)
     dz = float(np.median(own_top[ov] - pt[ov])) if ov.sum() >= 30 else 0.0

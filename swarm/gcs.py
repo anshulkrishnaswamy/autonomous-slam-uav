@@ -1,10 +1,10 @@
-"""Operator-side node. Aligns each drone's map (drawn in that drone's own frame)
+"""Ground station-side node. Aligns each drone's map (drawn in that drone's own frame)
 to one reference frame, fuses them, and sends tasking back over the lossy mesh
 with retry until acknowledged. The reference frame is the first drone to report."""
 import numpy as np
 from .world import GH as H, GW as W, RES
-from .align import correlate, accept, shift2d
-from .slam import NONE
+from .align import correlate, accept, shift2d, shift3d
+from .slam import Vox, NZ, NVX, NVY, S as S_, unpack
 
 
 class GCS:
@@ -15,7 +15,7 @@ class GCS:
         mesh.register(self.id, xy)
         self.pos = xy
         self.tracks = {}
-        self.src_top, self.src_n = {}, {}
+        self.src = {}
         self.T = {}          # source -> (di, dj) cells mapping source frame -> reference frame
         self.ref = None
         self.seq = 0
@@ -32,7 +32,7 @@ class GCS:
         return out
 
     def task(self, drone, goal_ref):
-        """goal_ref is in the operator picture (reference frame). Returns False when
+        """goal_ref is in the fused picture (reference frame). Returns False when
         that drone's map is not yet aligned, because the goal cannot be expressed in its frame."""
         if goal_ref is None:
             self.pending[drone] = (self.next_task, None)
@@ -46,17 +46,17 @@ class GCS:
 
     def _align(self):
         if self.ref is None:
-            for s, n in self.src_n.items():
-                if (n > 0).sum() >= 300:
+            for s, v in self.src.items():
+                if (v.top()[1] > 0).sum() >= 300:
                     self.ref = s
                     self.T[s] = (0, 0, 0.0)
                     break
         if self.ref is None:
             return
-        for s in self.src_top:
+        for s in self.src:
             if s == self.ref:
                 continue
-            res = correlate(self.src_top[s], self.src_n[s], self.src_top[self.ref], self.src_n[self.ref])
+            res = correlate(self.src[s].base, self.src[s].top()[1], self.src[self.ref].base, self.src[self.ref].top()[1])
             if accept(res):
                 self.T[s] = (res[0], res[1], res[4])
 
@@ -68,11 +68,9 @@ class GCS:
                 if p and m["task"] >= p[0]:
                     del self.pending[m["src"]]
             elif m["type"] == "cells":
-                ft = self.src_top.setdefault(m["src"], np.full((H, W), NONE, np.float32)).ravel()
-                fn = self.src_n.setdefault(m["src"], np.zeros((H, W), np.uint8)).ravel()
-                for k, v in m["cells"]:
-                    ft[k] = v / 10.0
-                    fn[k] = 1
+                v = self.src.setdefault(m["src"], Vox())
+                idx, vals = unpack(m["vox"])
+                v.apply_delta(idx, vals)
         if tick % 15 == 0:
             self._align()
         for d, (tid, goal) in self.pending.items():
@@ -80,18 +78,18 @@ class GCS:
             self.mesh.broadcast(self.id, dict(type="task", src=self.id, seq=self.seq,
                                               dst=d, task=tid, goal=goal), ttl=4)
 
-    def fused(self):
-        """Per cell, the tallest aligned observation (conservative for flight; not a Bayesian fusion).
-        Returns (top, known) in the reference frame."""
-        top = np.full((H, W), NONE, np.float32)
-        known = np.zeros((H, W), bool)
-        for s, g in self.src_top.items():
+    def fused_vox(self):
+        """Fused voxel grid in the reference frame: per voxel the largest log-odds from any aligned drone."""
+        out = np.zeros((NZ, NVY, NVX), np.uint8)
+        for s, v in self.src.items():
             T = self.T.get(s)
             if T is None:
                 continue
-            t = shift2d(g, T[0], T[1], NONE) + T[2]
-            k = shift2d(self.src_n[s], T[0], T[1], 0) > 0
-            take = k & (~known | (t > top))
-            top[take] = t[take]
-            known |= k
-        return top, known
+            np.maximum(out, shift3d(v.h, T[0] // S_, T[1] // S_, int(round(T[2] / RES / S_))), out=out)
+        return out
+
+    def fused(self):
+        """Top-surface projection of the fused grid, for display and 2-D metrics."""
+        f = Vox()
+        f.h = self.fused_vox()
+        return f.top()[:2]
