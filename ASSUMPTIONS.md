@@ -52,3 +52,13 @@ Tags: [SIM] simulated, [ASSUMED] taken as given, [STUB] not implemented, [OPEN] 
 - [OPEN] Gossip rebroadcast makes telemetry heavy (about 8 to 14 kB per tick for 3 drones). No rate control.
 - [OPEN] Matching weights and thresholds were tuned on a handful of seeds, not validated elsewhere. Results use 4 seeds and no confidence intervals.
 - [OPEN] A drone that loses its radio link for a long time shows a stale track at the operator (age counter in the viewer).
+
+## 3-D voxel map and vector export (added after the capture/reconstruction reframe)
+- [SIM] The map is a 3-D voxel occupancy grid at a 0.5 m default voxel edge, stored as a hit count per voxel (uint8). A voxel counts as occupied at 2 hits. The voxel edge is a multiple of the 0.5 m cell size; the knob quantises, so 0.75 m is not selectable (it becomes 1.0 m).
+- [SIM] Occupancy is hit-count only: no free-space carving, no log-odds, no negative updates. Stray returns decay only because 2 hits are needed. This keeps sparse lidar honest but means the map cannot say "this space is empty", which is what a real planner and a real survey export need.
+- [SIM] Map memory and gossip are measured per drone at 0.5 m: 1.84 MB of grid, 58 kB per tick over the mesh, 44 % airtime. At 1.0 m: 0.23 MB and 21 to 25 kB per tick, 20 % airtime. Those are the numbers in the README cost table, 200 ticks, seed 0, one core.
+- [SIM] Exporter: OBJ (exposed voxel faces, shared vertices) and PLY (occupied voxel centres). At 0.5 m and 300 ticks: PLY 36 k points / 0.43 MB / under 0.1 s; OBJ 57.5 k vertices, 61 k quads, 2.81 MB, 0.38 s to build and write. Geometry is axis-aligned cubes on the voxel lattice: it is a vector file, not a surface reconstruction, and it is not decimated or smoothed.
+- [OPEN] Accuracy is the weak point for survey work. With the voxel map, cross-frame alignment lands on 1 of 3 drones and pose error is 6.6 m at 0.5 m voxels and 8.7 m at 1.0 m, against 1.44 m for the old 2.5-D elevation map. Elevation median absolute error on the aligned area is 1.5 m at 0.5 m voxels and 6.2 m at 1.0 m. Coverage is 0.24 to 0.31 against 0.44. Centimetres are not reachable in this state; the scan matcher and the alignment acceptance test need rework before any accuracy claim.
+- [OPEN] Obstacle IoU is 0.02 to 0.15 with the voxel map (relief threshold 1.5 m against coarse voxels), down from 0.19 to 0.27.
+- [OPEN] Gossip is workable at 1.0 m and not at 0.5 m: at 0.5 m the delta is about 1200 voxels per tick and the mesh runs at 44 % airtime with 26 % frame loss; at 1.0 m the delta is 270 to 590 voxels and delivery is complete in the best case but still 41 % short at the mean.
+- [OPEN] test_unknown_frames_get_aligned is skipped: cross-frame alignment does not converge with the voxel map.

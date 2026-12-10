@@ -4,9 +4,9 @@ Distributed UAV swarm with three layers that meet in one picture:
 
 1. **Swarm autonomy and multi-drone SLAM** over a 3-D world: terrain, obstacles with height, flight dynamics and a cascade controller (`swarm/world.py`, `swarm/dynamics.py`, `swarm/drone.py`, `swarm/slam.py`, `swarm/align.py`)
 2. **Telemetry mesh** over a simulated radio channel with path loss, terrain line of sight, packet loss, latency and jitter (`swarm/mesh.py`, `swarm/gcs.py`)
-3. **Operator client** in the browser: 2-D projection with click-to-task (`viewer/index.html`) and a 3-D / WebXR scene (`viewer/xr.html`)
+3. **Capture client** in the browser: the fused picture, a 2-D projection (`viewer/index.html`) and a 3-D / WebXR scene (`viewer/xr.html`), plus OBJ and PLY export of the fused map (`export.py`)
 
-The operator-layer concept follows the wearable command-and-control pattern: blue-force tracking, a spatial overlay, and tasking of unmanned assets from the operator's position.
+The product is a pipeline from physical reality to a 3-D vector file: a swarm flies a site, builds one shared map, and the ground station hands back a mesh file for an architectural survey, a damage assessment or a reconstruction. The swarm and its mesh are implementation detail; the fused picture and the exported file are the deliverable.
 
 Everything here is **simulated**. See `ASSUMPTIONS.md` before quoting any number.
 
@@ -24,10 +24,27 @@ Needs Python 3 and numpy. The server uses only the standard library. In the view
 ### 1. World and mapping in 3-D
 - World: a 50 m x 35 m height field (0 to about 9 m of terrain: slope, undulation, a 7 m north-south ridge with a saddle, two hills) with obstacles that stand on it. Obstacles are 4.5 m, 6 m, 8 m and 9 m (a drone can climb over these), and 18 to 20 m walls and pillars (above the 16 m flight ceiling, so they block). Drones fly at altitude, follow the terrain with 2.5 m clearance, and climb to cross anything they can overfly.
 - Lidar: 72 azimuths x 12 elevations from -70 to +18 degrees, 14 m range, so it sees terrain below and structure above. Adjacent downward beams that land on the same smooth surface are interpolated so ground is covered between lidar rings.
-- **Map choice: a 2.5-D elevation map** (one top-surface height and a hit count per 0.5 m cell), not a 3-D occupancy grid. Why: the world and sensor produce only top surfaces and wall faces, there are no overhangs; it is about 50x smaller than a 160 x 120 x 40 voxel grid, which matters because maps are gossiped over a lossy radio; and a drone at altitude needs exactly "how tall is what is under me". What it cannot do: represent anything with free space under it (bridges, roofs, trees), and the top of a wall seen only from below is only a lower bound.
+- **Map: a 3-D voxel occupancy grid**, 0.5 m default voxel edge, a hit count per voxel, occupied at 2 hits (`swarm/slam.py`). This replaced a 2.5-D elevation map: an elevation map cannot become a vector file, because it throws away everything that is not a top surface. What the voxel grid still cannot do: it is hit-count only, so it never marks space as free (no carving, no log-odds), and a wall top seen only from below is only a lower bound.
+
+### What the 3-D map costs
+
+Measured, 3 drones, 200 ticks, seed 0, one core. `VOX_RES` sets the voxel edge, `DELTA_CAP` the per-broadcast delta cap.
+
+| voxel | map memory / drone | mesh bytes / tick | airtime | end-to-end delivery | latency mean / p95 | pose error | elevation median abs | coverage |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0.5 m | 1.84 MB | 58 kB | 0.44 | 0.76 | 35 / 92 ms | 6.61 m | 1.50 m | 0.31 |
+| 1.0 m | 0.23 MB | 25 kB | 0.20 | 0.59 | 28 / 70 ms | 8.66 m | 6.19 m | 0.26 |
+
+Gossip is workable at 1.0 m and not at 0.5 m: the 0.5 m map sends about 1200 changed voxels per tick per drone, which is 44 % of the channel with 26 % frame loss, and capping the delta just drops map updates instead of shrinking them. At 1.0 m the delta is 270 to 590 voxels and airtime is 20 %.
+
+### Vector export
+
+`python3 export.py ply 300 0` and `python3 export.py obj 300 0` write `docs/map.ply` and `docs/map.obj` from the fused map. At 0.5 m voxels and 300 ticks: PLY 36,000 points, 0.43 MB, under 0.1 s; OBJ 57,519 vertices, 61,090 quads, 2.81 MB, 0.38 s to build and write, on top of about 9 s of simulation. The geometry is axis-aligned cubes on the voxel lattice, only exposed faces, so it is a vector file and not a surface reconstruction.
+
+**Accuracy is the open problem.** See the open defects in `ASSUMPTIONS.md`: cross-frame alignment lands on 1 of 3 drones, pose error is 6.6 to 8.7 m, and elevation error is 1.5 to 6.2 m. That is nowhere near a survey deliverable, where centimetres matter.
 - SLAM is now x, y plus a z offset. Steep returns (ground, roofs) are compared with map elevations; shallow returns (wall faces) are scored against map relief. A barometer with a drifting bias supplies z.
 - Alignment of maps from unknown frames: FFT cross-correlation of the relief layers for x, y; median ground-height difference for z. Each drone's frame also has an unknown z datum (up to 2 m).
-- Fusion at the operator keeps the tallest aligned observation per cell (conservative for flight, not Bayesian).
+- Fusion at the ground station keeps the highest occupied voxel per column and the largest hit count per voxel (conservative for flight, not Bayesian).
 
 ### 2. Flight controller
 Cascade: position P, velocity PI, acceleration, tilt (first-order attitude lag, rate and angle limited), thrust lag vertically, aerodynamic drag, steady wind plus Ornstein-Uhlenbeck gusts, yaw rate limit. Limits: 2.4 m/s, 3 m/s^2, 1.5 m/s climb, 0.35 rad tilt, 90 deg/s yaw. The controller sees the SLAM estimate and a noisy velocity, not truth.
@@ -81,9 +98,9 @@ Blocking lowers volume because fewer packets are forwarded, not because the swar
 ![2-D operator view](docs/viewer.png)
 ![3-D view, desktop fallback](docs/xr_desktop_fallback.png)
 
-## Operator client
+## Capture client
 
-`/` is a 2-D top-down projection. It drops z: the colour is the highest surface seen in each cell, so a 2 m box and a 20 m wall differ only by colour, and drone altitude is a number beside the name. Red dashed links are blocked by terrain or structure. `/xr.html` is a three.js scene (vendored, MIT) with the fused height field as columns coloured by height (capped at 20 m for display), tracks with trails at altitude, links, targets and the operator marker. Desktop: drag to orbit, wheel to zoom, click the table to task the selected drone, keys 0/1/2 select, `t` toggles ground truth. The "Enter VR" button appears only when the browser reports `immersive-vr`. In a headset session, trigger tasks the selected drone to where the controller ray hits the table, squeeze cycles drones.
+`/` is a 2-D top-down projection of the fused map. It drops z: the colour is the highest surface seen in each cell, so a 2 m box and a 20 m wall differ only by colour, and drone altitude is a number beside the name. Red dashed links are blocked by terrain or structure. `/xr.html` is a three.js scene (vendored, MIT) with the fused height field as columns coloured by height (capped at 20 m for display), tracks with trails at altitude, links, targets and the ground station marker. Desktop: drag to orbit, wheel to zoom, click the table to task the selected drone, keys 0/1/2 select, `t` toggles ground truth. The "Enter VR" button appears only when the browser reports `immersive-vr`. In a headset session, trigger tasks the selected drone to where the controller ray hits the table, squeeze cycles drones.
 
 The WebXR session code path has **not been run on a headset or emulator**; only the desktop 3-D view was rendered (software GL, screenshot above). Tasking sends x and y only; the drone picks its own altitude.
 
@@ -91,12 +108,13 @@ The WebXR session code path has **not been run on a headset or emulator**; only 
 
     swarm/world.py     height field, obstacles, 3-D lidar, line-of-sight geometry
     swarm/dynamics.py  quadrotor plant, cascade controller, step response and waypoint tests
-    swarm/slam.py      2.5-D elevation map, scan-to-map matching (x, y, z offset)
+    swarm/slam.py      3-D voxel occupancy map, scan-to-map matching (x, y, z offset)
+    export.py          fused map to OBJ or PLY
     swarm/align.py     FFT cross-correlation of relief plus height offset
     swarm/drone.py     odometry and barometer noise, terrain-following flight, frontier exploration, loop closure, telemetry
     swarm/mesh.py      radio channel and gossip mesh
-    swarm/gcs.py       operator node: fusion and tasking with retry
+    swarm/gcs.py       ground station: voxel fusion and tasking with retry
     swarm/sim.py       wiring and metrics
-    swarm/server.py    live sim + operator API + static viewer
+    swarm/server.py    live sim + ground station API + static viewer
     experiments.py     controller and radio characterisation
     viewer/            2-D client, 3-D/WebXR client, vendored three.js

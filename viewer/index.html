@@ -1,5 +1,5 @@
 <!doctype html>
-<html><head><meta charset="utf-8"><title>Swarm operator view</title>
+<html><head><meta charset="utf-8"><title>Swarm fused picture</title>
 <style>
 body{margin:0;background:#0b0f14;color:#cfe3f2;font:13px/1.4 ui-monospace,Menlo,monospace}
 #wrap{display:flex;gap:10px;padding:10px}
@@ -11,15 +11,15 @@ table{width:100%;border-collapse:collapse}td,th{padding:2px 4px;text-align:left;
 button{background:#14202c;color:#cfe3f2;border:1px solid #2a3d50;padding:3px 8px;cursor:pointer}
 </style></head><body>
 <div id="wrap">
- <div><a href="/xr.html" style="color:#7fb2d6">3-D / WebXR view</a><h3>Fused map (operator picture) - click to task selected drone</h3><canvas id="map" width="800" height="600"></canvas></div>
+ <div><a href="/xr.html" style="color:#7fb2d6">3-D / WebXR view</a><h3>Fused map (fused picture) - click to task selected drone</h3><canvas id="map" width="800" height="600"></canvas></div>
  <div id="side">
   <h3>Selected <span id="sel">d0</span></h3>
   <div><button onclick="clr()">cancel task</button> <button onclick="truth=!truth">toggle truth (sim only)</button> <button onclick="rst()">reset</button></div>
   <h3>Tracks</h3><table id="tr"></table>
   <h3>Metrics <span class="sim">(vs simulator truth)</span></h3><pre id="mt"></pre>
-  <h3>Operator HUD (yaw-only, not WebXR)</h3><canvas id="hud" width="300" height="190"></canvas>
-  <div style="color:#e0b341">This is a top-down projection and drops z: colour is the highest surface seen in each 0.5 m cell (blue low, red high), so a 2 m box and a 20 m wall differ only by colour, and nothing under a roof or overhang can be shown. Drone altitude is the number next to its name, in the operator's frame. Red dashed links are radio links blocked by terrain or structure.</div>
-  <div style="color:#6b8396">arrows: turn HUD. Each drone maps in its own unknown frame; the operator picture is aligned to the first drone to report (OP marker and links use simulator geometry).</div>
+  <h3>Ground station HUD (yaw-only, not WebXR)</h3><canvas id="hud" width="300" height="190"></canvas>
+  <div style="color:#e0b341">This is a top-down projection and drops z: colour is the highest surface seen in each 0.5 m cell (blue low, red high), so a 2 m box and a 20 m wall differ only by colour, and nothing under a roof or overhang can be shown. Drone altitude is the number next to its name, in the ground station's frame. Red dashed links are radio links blocked by terrain or structure.</div>
+  <div style="color:#6b8396">arrows: turn HUD. Each drone maps in its own unknown frame; the fused picture is aligned to the first drone to report (OP marker and links use simulator geometry).</div>
  </div>
 </div>
 <script>
@@ -49,7 +49,7 @@ function draw(){
  const m=S.metrics;document.getElementById('mt').textContent=`t=${m.t}\ncoverage ${(m.coverage*100).toFixed(0)}%\nobstacle IoU ${m.obstacle_iou}\nelev RMSE ${m.elev_rmse_m} m (median abs ${m.elev_med_abs_m})\npose err xy ${m.pose_err_m.join(' / ')} m, z ${m.pose_err_z_mean_m} m\nframe align err ${m.align_err_m} m (${m.aligned_drones}/3 aligned)\nloop closures ${m.loop_closures}\ne2e delivery ${m.mesh.e2e_delivery}  latency ${m.mesh.lat_mean_ms}/${m.mesh.lat_p95_ms} ms\ntelemetry ${m.mesh.bytes_per_tick} B/tick`;
  drawHud();}
 const pos=id=>S.link_pos&&S.link_pos[id];
-function drawHud(){ // wireframe columns from fused occupied cells, seen from the operator position
+function drawHud(){ // wireframe columns from fused occupied cells, seen from the ground station position
  hc.fillStyle='#05080c';hc.fillRect(0,0,300,190);const [ox,oy]=S.gcs,fov=1.5,W=300;
  hc.strokeStyle='#5aa9d6';
  for(const [i,v] of S.cells){if(v/10<S.gcs[2]+1.5)continue;const x=((i%S.w)+.5)*S.res,y=(Math.floor(i/S.w)+.5)*S.res;
