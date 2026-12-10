@@ -24,19 +24,36 @@ PEN, GAIN = 6.0, 3.0
 WS, WH = 0.1, 3.0     # weights of the ground-elevation term and the wall-relief term
 STEP = 0.25           # ray marching step (m)
 OCC_T = 2             # a voxel counts as occupied after this many hits (single stray returns are dropped)
+JUMP = 0.5            # a hit this far above the stored cell top raises it (sees a taller thing)
 
 
 class Scan:
-    """One lidar scan: unit directions, ranges, hit flags and the hit points in the drone's frame."""
+    """One lidar scan. The range grid (directions, ranges, hit flags) drives the voxel ray march;
+    hx/hy/hz/steep are the flat list of hit points in the drone's frame, with points interpolated
+    between neighbouring elevation beams on the same azimuth when both land on one smooth surface,
+    so the ground is covered between the lidar rings."""
     def __init__(self, dx, dy, dz, r, hit):
         self.dx, self.dy, self.dz, self.r, self.hit = dx, dy, dz, r, hit
         ce, se = np.cos(EL), np.sin(EL)
         rr = np.where(hit, r, 0.0)
         push = np.where(STEEP[None, :], 0.0, 0.2)      # shallow hits land on a wall face: nudge into the cell
-        self.hx = rr * ce[None, :] * np.cos(AZ)[:, None] + push * np.cos(AZ)[:, None]
-        self.hy = rr * ce[None, :] * np.sin(AZ)[:, None] + push * np.sin(AZ)[:, None]
-        self.hz = rr * se[None, :] * np.ones_like(self.hx)
-        self.steep = np.broadcast_to(STEEP[None, :], r.shape).copy()
+        hx = rr * ce[None, :] * np.cos(AZ)[:, None] + push * np.cos(AZ)[:, None]
+        hy = rr * ce[None, :] * np.sin(AZ)[:, None] + push * np.sin(AZ)[:, None]
+        hz = rr * se[None, :] * np.ones_like(hx)
+        st = np.broadcast_to(STEEP[None, :], hx.shape)
+        X, Y, Z, S = [hx[hit]], [hy[hit]], [hz[hit]], [st[hit]]
+        both = hit[:, :-1] & hit[:, 1:]
+        dxy = np.hypot(hx[:, 1:] - hx[:, :-1], hy[:, 1:] - hy[:, :-1])
+        dhz = np.abs(hz[:, 1:] - hz[:, :-1])
+        ok = both & (dxy < 7.0) & (dhz < 1.5) & st[:, :-1] & st[:, 1:]
+        for f in (0.2, 0.4, 0.6, 0.8):
+            X.append(((1 - f) * hx[:, :-1] + f * hx[:, 1:])[ok])
+            Y.append(((1 - f) * hy[:, :-1] + f * hy[:, 1:])[ok])
+            Z.append(((1 - f) * hz[:, :-1] + f * hz[:, 1:])[ok])
+            S.append(np.ones(int(ok.sum()), bool))
+        self.hx, self.hy, self.hz, self.steep = (np.concatenate(X), np.concatenate(Y),
+                                                 np.concatenate(Z), np.concatenate(S))
+        self.nhit = len(self.hx)
 
     @staticmethod
     def from_ranges(r, hit):
@@ -53,7 +70,10 @@ class Vox:
         self.zs = np.zeros((H, W), np.float32)           # sum of steep-hit heights per column (0.5 m grid)
         self.zc = np.zeros((H, W), np.uint16)            # number of steep hits per column
         self.sent = np.zeros((NZ, NVY, NVX), np.uint8)   # last value broadcast (delta tracking)
+        self.ctop = np.full((H, W), -99.0, np.float32)   # cell top surface (0.5 m), from every hit
+        self.cn = np.zeros((H, W), np.uint8)             # hits per cell
         self._top = None
+        self._cells = None
 
     # ---- geometry ------------------------------------------------------------------
     @staticmethod
@@ -76,18 +96,40 @@ class Vox:
         dy = (ddy * s[None, :]).ravel()
         dz = (ddz * s[None, :]).ravel()
         m = use.ravel()
-        hk, hok = self.index(x + scan.hx[scan.hit], y + scan.hy[scan.hit], z + scan.hz[scan.hit])
+        hk, hok = self.index(x + scan.hx, y + scan.hy, z + scan.hz)
         hf = self.h.reshape(-1)
         np.add.at(hf, hk[hok], 1)                        # saturating hit count
         np.minimum(hf, 255, out=hf)
-        st = scan.steep[scan.hit]                        # mean height layer for scan matching
+        st = scan.steep                                 # mean height layer for scan matching
         if st.any():
-            px = x + scan.hx[scan.hit][st]; py = y + scan.hy[scan.hit][st]; pz = z + scan.hz[scan.hit][st]
+            px = x + scan.hx[st]; py = y + scan.hy[st]; pz = z + scan.hz[st]
             j = (px / RES).astype(int); i = (py / RES).astype(int)
             ok = (i >= 0) & (i < H) & (j >= 0) & (j < W)
             np.add.at(self.zs, (i[ok], j[ok]), pz[ok])
             np.add.at(self.zc, (i[ok], j[ok]), 1)
+        # per-cell top surface from every hit: the layer scan matching runs on. A cell seen only by a
+        # shallow beam still gets its surface height, which is what keeps the matching input dense.
+        px, py, pz = x + scan.hx, y + scan.hy, z + scan.hz
+        j = (px / RES).astype(int); i = (py / RES).astype(int)
+        ok = (i >= 0) & (i < H) & (j >= 0) & (j < W)
+        i, j, pz, st = i[ok], j[ok], pz[ok], scan.steep[ok]
+        if len(i):
+            k = i * W + j
+            uk, inv = np.unique(k, return_inverse=True)
+            zmax = np.full(len(uk), -1e9); np.maximum.at(zmax, inv, pz)
+            ssum = np.bincount(inv, weights=np.where(st, pz, 0.0), minlength=len(uk))
+            scnt = np.bincount(inv, weights=st.astype(float), minlength=len(uk))
+            has = scnt > 0
+            zs = np.where(has, ssum / np.maximum(scnt, 1), zmax)
+            top = self.ctop.ravel(); n = self.cn.ravel()
+            cur = top[uk]; new = n[uk] == 0
+            upd = np.where(new, zs, cur)
+            upd = np.where(~new & has, cur + 0.3 * (zs - cur), upd)
+            upd = np.where(~new & (zmax > upd + JUMP), zmax, upd)
+            top[uk] = upd
+            n[uk] = np.minimum(n[uk].astype(int) + 1, 255)
         self._top = None
+        self._cells = None
 
     def occupied(self, thr=OCC_T):
         return self.h >= thr
@@ -123,6 +165,21 @@ class Vox:
     def base(self):
         return self.top()[2]
 
+    def cells(self):
+        """Cell-resolution top surface and known mask: what scan matching and alignment run on.
+        One-cell holes are filled from three known neighbours, so the input stays dense between
+        lidar rings. This is a projection of the same hit points, not of the occupied voxels."""
+        if self._cells is None:
+            kn = self.cn > 0
+            t = np.where(kn, self.ctop, 0.0)
+            pk = np.pad(kn.astype(np.float32), 1); pt = np.pad(t, 1)
+            cnt = pk[:-2, 1:-1] + pk[2:, 1:-1] + pk[1:-1, :-2] + pk[1:-1, 2:]
+            sm = pt[:-2, 1:-1] + pt[2:, 1:-1] + pt[1:-1, :-2] + pt[1:-1, 2:]
+            fill = ~kn & (cnt >= 3)
+            top = np.where(fill, sm / np.maximum(cnt, 1), np.where(kn, self.ctop, -99.0))
+            self._cells = (top.astype(np.float32), (kn | fill))
+        return self._cells
+
     def height(self):
         """Mean steep-hit height per column with one-cell holes filled; used by scan matching."""
         kn = self.zc > 0
@@ -139,7 +196,7 @@ class Vox:
         return self.top()[1] > 0
 
     def nbytes(self):
-        return self.h.nbytes + self.sent.nbytes
+        return self.h.nbytes + self.sent.nbytes + self.ctop.nbytes + self.cn.nbytes
 
     # ---- gossip deltas --------------------------------------------------------------
     def take_delta(self, cap=4000, rng=None, thresh=0):

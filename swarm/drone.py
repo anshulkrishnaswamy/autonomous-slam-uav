@@ -71,7 +71,7 @@ class Drone:
 
     # ---- merged view: own map plus aligned peer maps ------------------------------------
     def build_view(self):
-        top, kn = self.grid.height()
+        top, kn = self.grid.cells()
         vt, cnt, _ = self.grid.top()
         kn = (kn > 0) | (cnt > 0)
         top = np.where(cnt > 0, np.maximum(vt, top), top)
@@ -216,7 +216,7 @@ class Drone:
         for k in range(max(0, m - 2), min(n - 40, m + 3)):
             g.integrate(self.nodes[k]["p"], self.nodes[k]["scan"])
         cur = self.nodes[n]
-        _ht, _hk = g.height()
+        _ht, _hk = g.cells()
         dx, dy, _, _ = match(_ht, _hk, pn, cur["scan"], search=1.5, step=0.25, pen=1.0, gain=12.0)
         self.last_lc = tick
         if dx == 0 and dy == 0:
@@ -350,7 +350,7 @@ class Drone:
         r, hit = self.world.lidar(self.quad.p)
         scan = Scan.from_ranges(r, hit)
         if self.slam_on:
-            _ht, _hk = self.grid.height()
+            _ht, _hk = self.grid.cells()
             dx, dy, dz, _ = match(_ht, _hk, self.est, scan)
             self.est[:2] += np.array([dx, dy])
             self.est[2] += 0.4 * dz

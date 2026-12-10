@@ -115,15 +115,28 @@ class Flight(unittest.TestCase):
 
 
 class System(unittest.TestCase):
-    @unittest.skip("known defect with the 3-D voxel map: cross-frame alignment lands on 1 of 3 drones; see ASSUMPTIONS.md [OPEN]")
     def test_unknown_frames_get_aligned(self):
+        """Every drone must be placed in the reference frame, within one cell of the true offset.
+        The true offsets are known to the simulator only; the ground station has to find them by
+        correlating relief on the voxel map's top-surface projection."""
         s = Sim(seed=1)
         for _ in range(200):
             s.step()
         m = s.metrics()
-        self.assertGreaterEqual(m["aligned_drones"], 2)
-        self.assertLess(m["align_err_m"], 1.5)
+        self.assertEqual(m["aligned_drones"], 3)
+        self.assertLess(m["align_err_m"], 1.0)
         self.assertLess(m["align_z_err_m"], 1.0)
+        ro = s._ref_off()
+        for k, v in s.gcs.src.items():
+            if k == s.gcs.ref:
+                continue
+            o = s.offsets[[d.id for d in s.drones].index(k)]
+            want = (int(round((ro[1] - o[1]) / RES)), int(round((ro[0] - o[0]) / RES)))
+            got = s.gcs.T.get(k)
+            self.assertIsNotNone(got, "%s was never aligned" % k)
+            self.assertLessEqual(abs(got[0] - want[0]), 1, "%s di %s want %s" % (k, got, want))
+            self.assertLessEqual(abs(got[1] - want[1]), 1, "%s dj %s want %s" % (k, got, want))
+            self.assertLess(abs(got[2] - (ro[2] - o[2])), 1.0, "%s dz %s" % (k, got[2]))
 
     def test_task_roundtrip_and_state_json(self):
         s = Sim(seed=1)

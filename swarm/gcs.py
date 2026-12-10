@@ -56,7 +56,9 @@ class GCS:
         for s in self.src:
             if s == self.ref:
                 continue
-            res = correlate(self.src[s].base, self.src[s].top()[1], self.src[self.ref].base, self.src[self.ref].top()[1])
+            _pt, _pn, _pb = self.src[s].top()
+            _ot, _on, _ob = self.src[self.ref].top()
+            res = correlate(_pt, _pn, _ot, _on)
             if accept(res):
                 self.T[s] = (res[0], res[1], res[4])
 
