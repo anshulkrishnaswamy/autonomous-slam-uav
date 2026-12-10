@@ -1,7 +1,9 @@
-"""Relative alignment of two maps drawn in different, unknown frames
-(translation only; yaw is assumed known from a compass)."""
+"""Relative alignment of two elevation maps drawn in different, unknown frames.
+Horizontal shift by FFT cross-correlation of the relief layers (yaw assumed known from a compass);
+vertical offset as the median ground-height difference over the overlap."""
 import numpy as np
 from .world import GW, GH
+from .slam import NONE, relief_of
 
 
 def shift2d(a, di, dj, fill=0.0):
@@ -14,21 +16,26 @@ def shift2d(a, di, dj, fill=0.0):
     return out
 
 
-def _surface(l):
-    occ = np.clip(l, 0, 4.0)
-    p = np.pad(occ, 1)
-    return (2 * occ + p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 6.0
+def _known(top, n):
+    return n > 0
 
 
-def correlate(peer_l, own_l, max_shift=70, min_cells=40):
-    """Shift (di, dj) in cells so that peer cell (i, j) lands on own cell (i+di, j+dj).
-    Returns (di, dj, score, ratio) or None when the evidence is too weak."""
-    if (peer_l > 0.5).sum() < min_cells or (own_l > 0.5).sum() < min_cells:
+def _feature(top, n):
+    kn = _known(top, n)
+    r = np.clip(relief_of(np.where(kn, top, 0.0), kn), 0, 6.0)
+    p = np.pad(r, 1)
+    return (2 * r + p[:-2, 1:-1] + p[2:, 1:-1] + p[1:-1, :-2] + p[1:-1, 2:]) / 6.0, r
+
+
+def correlate(peer_top, peer_n, own_top, own_n, max_shift=70, min_cells=40):
+    """Shift (di, dj) in cells so that peer cell (i, j) lands on own cell (i+di, j+dj), plus the
+    vertical offset dz to add to the peer's heights. Returns (di, dj, score, ratio, dz) or None."""
+    A, ra = _feature(own_top, own_n)
+    B, rb = _feature(peer_top, peer_n)
+    if (ra > 1.0).sum() < min_cells or (rb > 1.0).sum() < min_cells:
         return None
-    A, B = _surface(own_l), _surface(peer_l)
     c = np.fft.irfft2(np.conj(np.fft.rfft2(B)) * np.fft.rfft2(A), s=A.shape)
-    norm = np.sqrt((A * A).sum() * (B * B).sum()) + 1e-9
-    c = c / norm
+    c = c / (np.sqrt((A * A).sum() * (B * B).sum()) + 1e-9)
     k = int(np.argmax(c))
     pi, pj = divmod(k, c.shape[1])
     peak = c[pi, pj]
@@ -41,7 +48,12 @@ def correlate(peer_l, own_l, max_shift=70, min_cells=40):
     dj = pj if pj <= c.shape[1] // 2 else pj - c.shape[1]
     if abs(di) > max_shift or abs(dj) > max_shift:
         return None
-    return int(di), int(dj), float(peak), float(peak / max(second, 1e-6))
+    # vertical offset: ground cells (low relief) known in both
+    pt, pn = shift2d(peer_top, di, dj, NONE), shift2d(peer_n, di, dj, 0)
+    prel = shift2d(rb, di, dj, 9.0)
+    ov = (pn > 0) & (own_n > 0) & (prel < 0.4) & (ra < 0.4)
+    dz = float(np.median(own_top[ov] - pt[ov])) if ov.sum() >= 30 else 0.0
+    return int(di), int(dj), float(peak), float(peak / max(second, 1e-6)), dz
 
 
 def accept(res, min_score=0.30, min_ratio=1.25):
