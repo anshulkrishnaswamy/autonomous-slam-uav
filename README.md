@@ -32,89 +32,20 @@ Measured, 3 drones, 200 ticks, seed 0, one core. `VOX_RES` sets the voxel edge, 
 
 | voxel | map memory / drone | mesh bytes / tick | airtime | end-to-end delivery | latency mean / p95 | pose error | elevation median abs | coverage |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0.5 m | 1.84 MB | 58 kB | 0.44 | 0.76 | 35 / 92 ms | 6.61 m | 1.50 m | 0.31 |
-| 1.0 m | 0.23 MB | 25 kB | 0.20 | 0.59 | 28 / 70 ms | 8.66 m | 6.19 m | 0.26 |
+| 0.5 m, 4000-voxel cap | 1.94 MB | 78 kB | 0.62 | 0.82 | 35 / 95 ms | 0.56 m | 0.32 m | 0.39 |
+| 0.5 m, 1000-voxel cap | 1.94 MB | 52 kB | 0.42 | 0.83 | 33 / 80 ms | 1.16 m | 0.38 m | 0.41 |
+| 0.5 m, 500-voxel cap | 1.94 MB | 26 kB | 0.21 | 0.69 | 29 / 74 ms | 1.11 m | 0.26 m | 0.35 |
+| 1.0 m, 4000-voxel cap | 0.33 MB | 44 kB | 0.39 | 1.00 | 28 / 76 ms | 0.60 m | 0.49 m | 0.35 |
+| 1.0 m, 1000-voxel cap | 0.33 MB | 38 kB | 0.32 | 0.83 | 28 / 69 ms | 0.86 m | 0.54 m | 0.35 |
 
-Gossip is workable at 1.0 m and not at 0.5 m: the 0.5 m map sends about 1200 changed voxels per tick per drone, which is 44 % of the channel with 26 % frame loss, and capping the delta just drops map updates instead of shrinking them. At 1.0 m the delta is 270 to 590 voxels and airtime is 20 %.
+Runtime is 30 ms per tick at 0.5 m voxels and 23 ms at 1.0 m for the whole three-drone simulation on one core.
+
+Gossip is workable at 1.0 m without any cap: the map changes by about 680 voxels per tick per drone, 39 % airtime, and every map message arrives. At 0.5 m the map changes by about 1600 voxels per tick and the mesh runs at 62 % airtime with 19 % frame loss; capping the delta at 1000 voxels brings airtime to 42 % and delivery to 0.83, at a cost in pose error (0.56 to 1.16 m) because the cap drops updates rather than compressing them.
+
+Scan matching does not run on the occupied voxels directly: it runs on a cell-resolution top surface built from the same hit points, with points interpolated between neighbouring elevation beams so the ground is covered between lidar rings. The voxel grid is the map that gets fused, gossiped and exported; the cell projection is the layer the matcher and the cross-drone alignment read.
 
 ### Vector export
 
-`python3 export.py ply 300 0` and `python3 export.py obj 300 0` write `docs/map.ply` and `docs/map.obj` from the fused map. At 0.5 m voxels and 300 ticks: PLY 36,000 points, 0.43 MB, under 0.1 s; OBJ 57,519 vertices, 61,090 quads, 2.81 MB, 0.38 s to build and write, on top of about 9 s of simulation. The geometry is axis-aligned cubes on the voxel lattice, only exposed faces, so it is a vector file and not a surface reconstruction.
+`python3 export.py ply 300 0` and `python3 export.py obj 300 0` write `docs/map.ply` and `docs/map.obj` from the fused map. At 0.5 m voxels and 300 ticks: PLY 28,253 points, 0.34 MB, under 0.1 s; OBJ 37,338 vertices, 39,278 quads, 1.80 MB, 0.24 s to build and write, on top of about 10 s of simulation. The geometry is axis-aligned cubes on the voxel lattice, only exposed faces, so it is a vector file and not a surface reconstruction.
 
-**Accuracy is the open problem.** See the open defects in `ASSUMPTIONS.md`: cross-frame alignment lands on 1 of 3 drones, pose error is 6.6 to 8.7 m, and elevation error is 1.5 to 6.2 m. That is nowhere near a survey deliverable, where centimetres matter.
-- SLAM is now x, y plus a z offset. Steep returns (ground, roofs) are compared with map elevations; shallow returns (wall faces) are scored against map relief. A barometer with a drifting bias supplies z.
-- Alignment of maps from unknown frames: FFT cross-correlation of the relief layers for x, y; median ground-height difference for z. Each drone's frame also has an unknown z datum (up to 2 m).
-- Fusion at the ground station keeps the highest occupied voxel per column and the largest hit count per voxel (conservative for flight, not Bayesian).
-
-### 2. Flight controller
-Cascade: position P, velocity PI, acceleration, tilt (first-order attitude lag, rate and angle limited), thrust lag vertically, aerodynamic drag, steady wind plus Ornstein-Uhlenbeck gusts, yaw rate limit. Limits: 2.4 m/s, 3 m/s^2, 1.5 m/s climb, 0.35 rad tilt, 90 deg/s yaw. The controller sees the SLAM estimate and a noisy velocity, not truth.
-
-Measured (`python3 experiments.py`, `docs/experiments.txt`):
-- 8 m step, perfect state: rise 2.8 s, **5.3 % overshoot, 2 % settling 6.3 s** (with wind 7.8 % and 8.3 s). A 2 m step overshoots 27 % and settles in 8.5 s.
-- 16 m square, 2.5 m pure-pursuit lookahead, wind: cross-track RMS 0.17 m, max 1.06 m, 30 s a lap; with 0.05 m/sqrt(s) random-walk error added to the position the controller sees: 0.25 m RMS.
-
-### 3. Radio channel
-Log-distance path loss (exponent 3.2), shadow fading, single knife-edge diffraction over the worst terrain or structure point on the line between antennas (capped at 45 dB), SNR to frame success by logistic, 100 byte frames with up to 3 tries, latency from airtime plus processing plus exponential jitter. Gossip with TTL and the application-level task retry and acknowledgement are unchanged.
-
-## Results (3 drones, 500 ticks = 250 s, 4 seeds, unknown start frames; `docs/results_3d_500_ticks.txt`)
-
-| config | pose err xy | pose err z | coverage (min to max) | elev. median abs err | obstacle IoU | collisions (episodes, 4 seeds) |
-|---|---|---|---|---|---|---|
-| dead reckoning | 1.97 m | 0.83 m | 0.49 (0.39 to 0.58) | 0.49 m | 0.204 | 5 |
-| scan-matching SLAM | 1.44 m | 0.87 m | 0.43 (0.42 to 0.45) | 0.17 m | 0.199 | 38 |
-| SLAM + loop closure | 1.47 m | 0.97 m | 0.44 (0.42 to 0.46) | 0.64 m | 0.187 | 37 |
-| loop, kinematic movement (no controller) | 1.26 m | 0.77 m | 0.45 (0.39 to 0.52) | 0.38 m | 0.204 | 9 |
-| loop, flat terrain (obstacles keep height) | 1.24 m | 0.37 m | 0.50 (0.47 to 0.52) | 0.24 m | 0.267 | 19 |
-| loop, radio ignores terrain | 1.51 m | 0.70 m | 0.68 (0.53 to 0.81) | 0.44 m | 0.155 | 10 |
-
-Elevation RMSE is 4.5 to 5.0 m in every config. It is dominated by wall edges that are registered a cell or two off and by walls taller than the ceiling whose tops cannot be measured (heights are compared clipped at the 16 m ceiling); the median is the more honest summary.
-
-**How much of the pose error is control and how much is SLAM.** Pooled over drones, own frame: cross-track error against the planned path is 0.18 m RMS as the controller sees it (that is control alone) and 0.92 m RMS in truth; SLAM position error is 1.32 m RMS. Control error is about 2 % of the SLAM error's variance, so SLAM and odometry drift dominate. Replacing the controller with kinematic motion lowered the SLAM error from 1.32 to 1.10 m (4 seeds, no confidence interval, so treat the 0.2 m as suggestive).
-
-**Radio, with and without terrain in the way** (`loop` versus `loop-nolos`):
-
-| | terrain and structure block the line | path loss only |
-|---|---|---|
-| end-to-end delivery (every original message to every node) | 0.41 | 0.95 |
-| state / map-delta delivery | 0.41 / 0.40 | 0.96 / 0.88 |
-| latency mean / p95 | 28 / 74 ms | 30 / 76 ms |
-| telemetry sent per tick (all attempts) | 8.5 kB | 13.9 kB |
-| airtime used | 8 % | 14 % |
-| mean coverage at 500 ticks | 0.44 | 0.68 |
-
-Blocking lowers volume because fewer packets are forwarded, not because the swarm shares less per packet: drones that cannot hear each other do not merge maps, so coverage drops by a third. One-hop numbers from `experiments.py`: at 10 m with drones 5 m above ground, 66 % of random placements had more than 3 dB of diffraction loss and a state packet got through 36 % of the time (100 % in open air); at 30 m a 4 kB map delta got through 1 % of the time with terrain and 73 % in the open.
-
-## Which of the three is solid and which is thin
-- **Controls: solid as a model, thin as evidence.** The step response, limits and tracking numbers are measured on the simulated plant and match the design. Nothing is identified from a real airframe, and the controller is never exposed to modelling error.
-- **Radio: solid as a mechanism, thin on the numbers.** The model is physically structured (path loss, knife-edge, frame success, ARQ) and the terrain effect is large and consistent across seeds. Every constant is assumed, and there is no channel contention, so airtime is counted but delays nothing.
-- **Z and terrain: thinnest.** Mapping and alignment work, but the SLAM gain is modest and z is not corrected by scan matching (z error 0.87 m with SLAM versus 0.83 m dead reckoning; it only gets better, 0.37 m, when the terrain is flat). Walls taller than the ceiling cannot be measured. Collisions are not rare: 38 episodes in 4 seeds with SLAM, mostly drones rubbing a tall wall after pose error. Coverage at 250 s is 0.43 to 0.5, lower than the old flat model's 0.6.
-
-## Worse than before
-- Coverage fell from about 0.6 (flat 2-D) to 0.43 to 0.5, mostly from radio blocking (0.68 without it) and from drones that stop to climb.
-- SLAM pose error is not comparable to the old 2-D number (1.5 to 1.7 m); the world is harder and most of the scene is smooth ground that constrains x and y weakly. SLAM still beats dead reckoning on x and y (1.44 versus 1.97 m) but loop closure no longer helps (1.47 m).
-- Collisions did not exist before; now they happen.
-- Alignment error in x, y is 0.64 m with SLAM (was 0.31 m).
-
-![2-D operator view](docs/viewer.png)
-![3-D view, desktop fallback](docs/xr_desktop_fallback.png)
-
-## Capture client
-
-`/` is a 2-D top-down projection of the fused map. It drops z: the colour is the highest surface seen in each cell, so a 2 m box and a 20 m wall differ only by colour, and drone altitude is a number beside the name. Red dashed links are blocked by terrain or structure. `/xr.html` is a three.js scene (vendored, MIT) with the fused height field as columns coloured by height (capped at 20 m for display), tracks with trails at altitude, links, targets and the ground station marker. Desktop: drag to orbit, wheel to zoom, click the table to task the selected drone, keys 0/1/2 select, `t` toggles ground truth. The "Enter VR" button appears only when the browser reports `immersive-vr`. In a headset session, trigger tasks the selected drone to where the controller ray hits the table, squeeze cycles drones.
-
-The WebXR session code path has **not been run on a headset or emulator**; only the desktop 3-D view was rendered (software GL, screenshot above). Tasking sends x and y only; the drone picks its own altitude.
-
-## Layout
-
-    swarm/world.py     height field, obstacles, 3-D lidar, line-of-sight geometry
-    swarm/dynamics.py  quadrotor plant, cascade controller, step response and waypoint tests
-    swarm/slam.py      3-D voxel occupancy map, scan-to-map matching (x, y, z offset)
-    export.py          fused map to OBJ or PLY
-    swarm/align.py     FFT cross-correlation of relief plus height offset
-    swarm/drone.py     odometry and barometer noise, terrain-following flight, frontier exploration, loop closure, telemetry
-    swarm/mesh.py      radio channel and gossip mesh
-    swarm/gcs.py       ground station: voxel fusion and tasking with retry
-    swarm/sim.py       wiring and metrics
-    swarm/server.py    live sim + ground station API + static viewer
-    experiments.py     controller and radio characterisation
-    viewer/            2-D client, 3-D/WebXR client, vendored three.js
+**Accuracy is the open problem.** Across four seeds at 0.5 m voxels, pose error is 0.56 to 1.52 m (mean 0.92) and the median absolute elevation error on the aligned area is 0.32 to 1.01 m; the 2.5-D elevation map this replaced scored 1.13 to 1.50 m (mean 1.29) and 0.10 to 0.22 m. So horizontal pose is now as good as it was and elevation is three to five times worse, because the fused surface is quantised to 0.5 m voxels and a voxel needs two hits to count as occupied. Neither number is a survey: at metres, this is a reconstruction you can look at, not a deliverable where centimetres matter. `ASSUMPTIONS.md` lists the open defects.
