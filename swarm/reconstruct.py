@@ -72,8 +72,14 @@ def reconstruct(frames, vox=VOX, use_est=True):
     return dict(points=pts, grid=grid, views=views, frames_used=len(pts_all))
 
 
-def surface_error(rec, world, use_est=True):
-    """Compare the reconstructed surface with the world's true surface, per cell."""
+def surface_error(rec, world, use_est=True, max_spread=1.5, min_views=5):
+    """Compare the reconstructed surface with the world's true surface, per cell.
+
+    Two numbers come back. The unfiltered one is every cell the reconstruction touched. The filtered
+    one drops cells whose points span more than `max_spread` metres of height, which is what happens
+    at a structure edge: a 0.25 m column then holds both ground and wall, and a height field cannot
+    say that. Those cells are the whole of the long tail, and dropping them costs exactly the
+    structure edges, so both numbers are reported."""
     g = rec["grid"]
     ni, nj = g["shape"]
     ii = g["index"] // nj
@@ -82,13 +88,26 @@ def surface_error(rec, world, use_est=True):
     y = (ii + 0.5) * g["voxel"]
     truth = world.surface[np.clip((y / RES).astype(int), 0, H - 1), np.clip((x / RES).astype(int), 0, W - 1)]
     err = g["zmax"] - truth          # the world truth is a top surface, so compare tops
+    spread = g["zmax"] - g["height"]
+    views = rec["views"][np.clip(y.astype(int), 0, rec["views"].shape[0] - 1),
+                         np.clip(x.astype(int), 0, rec["views"].shape[1] - 1)]
+    keep = (spread <= max_spread) & (views >= min_views)
     # the world carries a 30 m boundary wall on its edge, which nothing can see the top of;
     # compare only the site interior
     inside = (x > 1.0) & (x < W * RES - 1) & (y > 1.0) & (y < H * RES - 1)
-    err = err[inside]
-    return dict(cells=int(inside.sum()), median_abs_m=round(float(np.median(np.abs(err))), 2),
-                rmse_m=round(float(np.sqrt(np.mean(err ** 2))), 2),
-                p90_abs_m=round(float(np.percentile(np.abs(err), 90)), 2))
+    ae = np.abs(err)
+    e_in = err[inside]
+    a_in = ae[inside]
+    out = dict(cells=int(inside.sum()), median_abs_m=round(float(np.median(a_in)), 2),
+               rmse_m=round(float(np.sqrt(np.mean(e_in ** 2))), 2),
+               p90_abs_m=round(float(np.percentile(a_in, 90)), 2))
+    k = inside & keep
+    out.update(cells_filtered=int(k.sum()),
+               dropped_frac=round(float(1.0 - k.sum() / max(inside.sum(), 1)), 2),
+               median_abs_filtered_m=round(float(np.median(ae[k])), 2) if k.any() else None,
+               p90_abs_filtered_m=round(float(np.percentile(ae[k], 90)), 2) if k.any() else None,
+               rmse_filtered_m=round(float(np.sqrt(np.mean(err[k] ** 2))), 2) if k.any() else None)
+    return out
 
 
 def viewpoints(rec, cell=1.0):

@@ -94,12 +94,14 @@ One mission is 318 s of flight, 636 ticks, 177 frames, and 8 s of wall clock to 
 Same mission, same seed, each sensor set ablated. Pose error is against ground truth; surface error is
 the reconstructed top surface against the world's true surface, over the site interior.
 
-| pose source | pose error mean / max | surface median | surface RMSE | surface p90 | mission completed |
+| pose source | pose error mean / max (seeds 0, 1) | surface p50 / p90, all cells | surface p50 / p90, mixed columns dropped | cells dropped | mission completed |
 | --- | --- | --- | --- | --- | --- |
-| ground truth | 0.00 / 0.00 m | 0.27 m | 5.07 m | 9.12 m | yes, 636 ticks |
-| IMU only | 55.80 / 58.94 m | 7.26 m | 23.94 m | 22.85 m | no, diverged |
-| IMU + GNSS + baro | 1.31 / 3.20 m | 9.41 m | 13.35 m | 20.38 m | yes, 638 ticks |
-| IMU + GNSS + baro + visual odometry | 15.01 / 48.66 m | 10.97 m | 13.67 m | 20.86 m | no, 1200 ticks |
+| ground truth | 0.00 / 0.00, 0.00 / 0.00 m | 0.27 / 9.12, 0.27 / 9.06 m | 0.24 / 0.47 m | 0.25 | yes, 636 ticks |
+| IMU only | 55.80 / 58.94, 50.97 / 58.94 m | 7.26 / 22.85, 4.13 / 20.79 m | 8.84 / 20.68, 1.06 / 8.14 m | 0.72 to 0.94 | no, diverged |
+| IMU + GNSS + baro | 1.31 / 3.20, 1.18 / 3.28 m | 9.41 / 20.38, 13.56 / 21.39 m | 0.67 / 1.20, 1.05 / 1.54 m | 0.90 to 0.96 | yes, 638 ticks |
+| IMU + GNSS + baro + visual odometry | 15.01 / 48.66, 13.99 / 49.18 m | 10.97 / 20.86, 12.54 / 20.85 m | 2.69 / 22.15, 2.11 / 20.33 m | 0.98 | no, 1200 ticks |
+
+The visual-odometry regression holds on both seeds, so it is not one bad draw.
 
 Two results worth stating plainly. GNSS is what makes the mission flyable at all: without it the
 estimate diverges and the aircraft chases it off the site. And visual odometry as implemented here
@@ -109,6 +111,20 @@ nadir view of near-planar ground is a degenerate case for the eight-point algori
 direction needs GNSS to disambiguate its sign, and its scale comes from the very estimate it is meant
 to correct. That is a real finding, not a bug I am hiding: fixing it needs depth triangulated from the
 imagery and a joint optimisation over all frames, which is the bundle adjustment this does not have.
+
+### Where the long tail comes from, and what fixes it
+
+Against ground truth poses the reconstructed surface has a median cell error of 0.27 m and a 90th
+percentile of 9.12 m. Classified by cell: flat ground away from structure sits at p50 0.26 m, structure
+edges at p50 0.64 m with p90 16.9 m, and every one of those tail cells is a column whose points span
+more than 1.5 m of height. That is the whole cause: at a structure edge a 0.25 m column holds both
+ground and wall, and a height field cannot say that, so its top jumps to the wall.
+
+Dropping those columns, and any cell seen by fewer than five frames, takes the ground-truth surface to
+p50 0.24 m and p90 0.47 m. The cost is 25 % of the cells, and the cells it costs are exactly the
+structure edges, so this is a fix for a metric and not for the product: a real deliverable needs a mesh
+with vertical faces rather than a height field. With a 1.3 m pose error the same filter drops 90 to 96 %
+of cells, which is the honest reading of what pose error does: it smears every column.
 
 ### The 3-D file
 

@@ -42,12 +42,13 @@ def main():
             out, s, rec = one(seed=seed, pose_source=src)
             rows.append(out)
             c, sf, vw = out["collect"], out.get("surface", {}), out.get("views", {})
-            print("%-12s seed %d | flight %5.1f s, %3d frames, %4d ticks | pose err %.2f m (max %.2f) | "
-                  "surface med %.2f rmse %.2f p90 %.2f | views %.1f/cell | collect %.1f s rec %.1f s" % (
-                      src, seed, c["flight_s"], c["frames"], c["ticks"],
+            print("%-12s seed %d | %3d frames %4d ticks | pose %.2f (max %.2f) | surf p50 %.2f p90 %.2f | "
+                  "filtered p50 %.2f p90 %.2f (drop %.2f) | %.0f s" % (
+                      src, seed, c["frames"], c["ticks"],
                       (c["pose_err_m"] or {}).get("mean", -1), (c["pose_err_m"] or {}).get("max", -1),
-                      sf.get("median_abs_m", -1), sf.get("rmse_m", -1), sf.get("p90_abs_m", -1),
-                      vw.get("mean", -1), out["collect_s"], out["reconstruct_s"]))
+                      sf.get("median_abs_m", -1), sf.get("p90_abs_m", -1),
+                      sf.get("median_abs_filtered_m", -1), sf.get("p90_abs_filtered_m", -1),
+                      sf.get("dropped_frac", -1), out["collect_s"] + out["reconstruct_s"]))
             if src == "imu+gnss+vo" and seed == 0 and rec is not None:
                 t0 = time.time()
                 size_ply = reconstruct.write_ply("/tmp/survey_map.ply", rec["points"])
