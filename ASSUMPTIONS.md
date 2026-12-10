@@ -45,6 +45,8 @@ Tags: [SIM] simulated, [ASSUMED] taken as given, [STUB] not implemented, [OPEN] 
 - [STUB] Relative rotation between drones, vision-based SLAM, full 6-DoF estimation, tasking with an altitude.
 
 ## Open defects
+
+- [OPEN] Multi-pass fusion. Pooling every pass's points into one column makes the top of the column the highest point any pass put there, so flat-ground error grows with the number of passes: 0.20 m p50 against 0.12 m for a single pass at ground truth poses, 0.97 m against 0.29 m at 1.3 m pose error (seeds 0 to 2). A per-pass surface with a median across passes is better than pooling but still does not beat a single pass at realistic pose error. Per-pass rigid refinement does not fix it, because a single pass disagrees with itself by 1.0 to 10.0 m at 1.3 m pose error. Frame-by-frame refinement needs multi-view stereo depth, which this pipeline does not produce. See the multi-pass section of the README and `docs/pass_refine.json`.
 - [OPEN] Collisions: 38 episodes in 4 seeds of 500 ticks with SLAM (5 with dead reckoning, 9 with kinematic motion). Mostly drones rubbing a tall wall after pose error. A drone can also hover at the ceiling beside a wall when it has no reachable frontier.
 - [OPEN] Coverage at 250 s is 0.43 to 0.5 (0.68 with an unobstructed radio); it was about 0.6 in the flat 2-D model.
 - [OPEN] Wall tops above the ceiling cannot be measured; elevation RMSE is 4.5 to 5 m, dominated by wall edges.

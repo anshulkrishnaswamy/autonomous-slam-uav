@@ -1,0 +1,974 @@
+[
+ {
+  "pose_source": "truth",
+  "seed": 0,
+  "frames": 177,
+  "pose_err_m": 0.0,
+  "variants": {
+   "single pass": {
+    "cells": 25045,
+    "flat": {
+     "cells": 19993,
+     "p50": 0.12,
+     "p90": 0.18
+    },
+    "edge": {
+     "cells": 5052,
+     "p50": 0.12,
+     "p90": 2.74
+    }
+   },
+   "two nadir": {
+    "cells": 25321,
+    "flat": {
+     "cells": 20067,
+     "p50": 0.17,
+     "p90": 0.26
+    },
+    "edge": {
+     "cells": 5254,
+     "p50": 0.15,
+     "p90": 0.32
+    }
+   },
+   "pooled": {
+    "cells": 25340,
+    "flat": {
+     "cells": 20085,
+     "p50": 0.2,
+     "p90": 0.29
+    },
+    "edge": {
+     "cells": 5255,
+     "p50": 0.18,
+     "p90": 0.39
+    }
+   },
+   "median fuse": {
+    "cells": 25340,
+    "flat": {
+     "cells": 20085,
+     "p50": 0.12,
+     "p90": 0.17
+    },
+    "edge": {
+     "cells": 5255,
+     "p50": 0.1,
+     "p90": 0.43
+    }
+   },
+   "aligned + pooled": {
+    "cells": 25344,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.23,
+     "p90": 0.39
+    },
+    "edge": {
+     "cells": 5256,
+     "p50": 0.21,
+     "p90": 0.75
+    }
+   },
+   "aligned + median": {
+    "cells": 25344,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.11,
+     "p90": 0.18
+    },
+    "edge": {
+     "cells": 5256,
+     "p50": 0.11,
+     "p90": 0.62
+    }
+   }
+  },
+  "transforms": {
+   "nadir-40m": {
+    "yaw_deg": 0.0,
+    "dx_m": 0.0,
+    "dy_m": 0.0,
+    "dz_m": 0.09,
+    "score": 3.138,
+    "overlap": 1749
+   },
+   "oblique-25m-x+": {
+    "yaw_deg": -0.5,
+    "dx_m": -1.0,
+    "dy_m": 0.0,
+    "dz_m": -0.18,
+    "score": 2.63,
+    "overlap": 1423
+   },
+   "oblique-25m-x-": {
+    "yaw_deg": 1.0,
+    "dx_m": 0.0,
+    "dy_m": 0.0,
+    "dz_m": -0.05,
+    "score": 3.62,
+    "overlap": 1510
+   },
+   "oblique-30m-y+": {
+    "yaw_deg": 1.0,
+    "dx_m": 0.0,
+    "dy_m": 0.0,
+    "dz_m": -0.01,
+    "score": 2.754,
+    "overlap": 1593
+   }
+  },
+  "half_split": [
+   {
+    "pass_name": "nadir-25m",
+    "shift_m": 1.0,
+    "yaw_deg": 3.0,
+    "dz_m": 0.03,
+    "score": 2.837,
+    "overlap": 1106
+   },
+   {
+    "pass_name": "nadir-40m",
+    "shift_m": 0.0,
+    "yaw_deg": -2.0,
+    "dz_m": 0.01,
+    "score": 2.711,
+    "overlap": 1576
+   },
+   {
+    "pass_name": "oblique-25m-x+",
+    "shift_m": 0.0,
+    "yaw_deg": 1.0,
+    "dz_m": -0.0,
+    "score": 4.078,
+    "overlap": 959
+   },
+   {
+    "pass_name": "oblique-25m-x-",
+    "shift_m": 0.0,
+    "yaw_deg": 2.0,
+    "dz_m": 0.01,
+    "score": 4.627,
+    "overlap": 830
+   },
+   {
+    "pass_name": "oblique-30m-y+",
+    "shift_m": 2.0,
+    "yaw_deg": -2.5,
+    "dz_m": 0.01,
+    "score": 3.412,
+    "overlap": 760
+   }
+  ]
+ },
+ {
+  "pose_source": "truth",
+  "seed": 1,
+  "frames": 172,
+  "pose_err_m": 0.0,
+  "variants": {
+   "single pass": {
+    "cells": 25180,
+    "flat": {
+     "cells": 20040,
+     "p50": 0.12,
+     "p90": 0.18
+    },
+    "edge": {
+     "cells": 5140,
+     "p50": 0.12,
+     "p90": 3.91
+    }
+   },
+   "two nadir": {
+    "cells": 25327,
+    "flat": {
+     "cells": 20077,
+     "p50": 0.17,
+     "p90": 0.26
+    },
+    "edge": {
+     "cells": 5250,
+     "p50": 0.15,
+     "p90": 0.31
+    }
+   },
+   "pooled": {
+    "cells": 25341,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.19,
+     "p90": 0.29
+    },
+    "edge": {
+     "cells": 5253,
+     "p50": 0.18,
+     "p90": 0.4
+    }
+   },
+   "median fuse": {
+    "cells": 25341,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.12,
+     "p90": 0.17
+    },
+    "edge": {
+     "cells": 5253,
+     "p50": 0.11,
+     "p90": 0.45
+    }
+   },
+   "aligned + pooled": {
+    "cells": 25343,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.24,
+     "p90": 0.43
+    },
+    "edge": {
+     "cells": 5255,
+     "p50": 0.22,
+     "p90": 0.84
+    }
+   },
+   "aligned + median": {
+    "cells": 25343,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.11,
+     "p90": 0.19
+    },
+    "edge": {
+     "cells": 5255,
+     "p50": 0.12,
+     "p90": 0.83
+    }
+   }
+  },
+  "transforms": {
+   "nadir-40m": {
+    "yaw_deg": 0.0,
+    "dx_m": 0.0,
+    "dy_m": 0.0,
+    "dz_m": 0.1,
+    "score": 3.293,
+    "overlap": 1750
+   },
+   "oblique-25m-x+": {
+    "yaw_deg": 0.0,
+    "dx_m": -1.0,
+    "dy_m": 0.0,
+    "dz_m": -0.17,
+    "score": 2.926,
+    "overlap": 1418
+   },
+   "oblique-25m-x-": {
+    "yaw_deg": 0.5,
+    "dx_m": 0.0,
+    "dy_m": 0.0,
+    "dz_m": -0.05,
+    "score": 3.821,
+    "overlap": 1488
+   },
+   "oblique-30m-y+": {
+    "yaw_deg": 1.0,
+    "dx_m": 0.0,
+    "dy_m": -1.0,
+    "dz_m": -0.02,
+    "score": 3.033,
+    "overlap": 1555
+   }
+  },
+  "half_split": [
+   {
+    "pass_name": "nadir-25m",
+    "shift_m": 0.0,
+    "yaw_deg": 1.0,
+    "dz_m": 0.04,
+    "score": 3.112,
+    "overlap": 1060
+   },
+   {
+    "pass_name": "nadir-40m",
+    "shift_m": 0.0,
+    "yaw_deg": -1.0,
+    "dz_m": 0.02,
+    "score": 2.816,
+    "overlap": 1465
+   },
+   {
+    "pass_name": "oblique-25m-x+",
+    "shift_m": 0.0,
+    "yaw_deg": 2.0,
+    "dz_m": 0.04,
+    "score": 4.121,
+    "overlap": 919
+   },
+   {
+    "pass_name": "oblique-25m-x-",
+    "shift_m": 0.0,
+    "yaw_deg": 2.0,
+    "dz_m": 0.01,
+    "score": 4.506,
+    "overlap": 873
+   },
+   {
+    "pass_name": "oblique-30m-y+",
+    "shift_m": 1.41,
+    "yaw_deg": 0.5,
+    "dz_m": -0.11,
+    "score": 3.116,
+    "overlap": 799
+   }
+  ]
+ },
+ {
+  "pose_source": "truth",
+  "seed": 2,
+  "frames": 171,
+  "pose_err_m": 0.0,
+  "variants": {
+   "single pass": {
+    "cells": 25135,
+    "flat": {
+     "cells": 20005,
+     "p50": 0.12,
+     "p90": 0.18
+    },
+    "edge": {
+     "cells": 5130,
+     "p50": 0.12,
+     "p90": 3.01
+    }
+   },
+   "two nadir": {
+    "cells": 25330,
+    "flat": {
+     "cells": 20076,
+     "p50": 0.17,
+     "p90": 0.26
+    },
+    "edge": {
+     "cells": 5254,
+     "p50": 0.15,
+     "p90": 0.33
+    }
+   },
+   "pooled": {
+    "cells": 25343,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.19,
+     "p90": 0.29
+    },
+    "edge": {
+     "cells": 5255,
+     "p50": 0.18,
+     "p90": 0.4
+    }
+   },
+   "median fuse": {
+    "cells": 25343,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.12,
+     "p90": 0.17
+    },
+    "edge": {
+     "cells": 5255,
+     "p50": 0.11,
+     "p90": 0.49
+    }
+   },
+   "aligned + pooled": {
+    "cells": 25343,
+    "flat": {
+     "cells": 20087,
+     "p50": 0.24,
+     "p90": 0.46
+    },
+    "edge": {
+     "cells": 5256,
+     "p50": 0.22,
+     "p90": 0.88
+    }
+   },
+   "aligned + median": {
+    "cells": 25343,
+    "flat": {
+     "cells": 20087,
+     "p50": 0.11,
+     "p90": 0.18
+    },
+    "edge": {
+     "cells": 5256,
+     "p50": 0.12,
+     "p90": 0.71
+    }
+   }
+  },
+  "transforms": {
+   "nadir-40m": {
+    "yaw_deg": 0.0,
+    "dx_m": 0.0,
+    "dy_m": 0.0,
+    "dz_m": 0.09,
+    "score": 3.091,
+    "overlap": 1749
+   },
+   "oblique-25m-x+": {
+    "yaw_deg": 0.0,
+    "dx_m": -1.0,
+    "dy_m": 0.0,
+    "dz_m": -0.18,
+    "score": 2.617,
+    "overlap": 1411
+   },
+   "oblique-25m-x-": {
+    "yaw_deg": 0.5,
+    "dx_m": 0.0,
+    "dy_m": 0.0,
+    "dz_m": -0.04,
+    "score": 3.613,
+    "overlap": 1508
+   },
+   "oblique-30m-y+": {
+    "yaw_deg": -1.0,
+    "dx_m": 0.0,
+    "dy_m": -1.0,
+    "dz_m": -0.01,
+    "score": 2.741,
+    "overlap": 1528
+   }
+  },
+  "half_split": [
+   {
+    "pass_name": "nadir-25m",
+    "shift_m": 1.41,
+    "yaw_deg": 3.0,
+    "dz_m": -0.05,
+    "score": 2.816,
+    "overlap": 923
+   },
+   {
+    "pass_name": "nadir-40m",
+    "shift_m": 0.0,
+    "yaw_deg": -0.5,
+    "dz_m": 0.03,
+    "score": 2.779,
+    "overlap": 1486
+   },
+   {
+    "pass_name": "oblique-25m-x+",
+    "shift_m": 0.0,
+    "yaw_deg": 2.0,
+    "dz_m": 0.03,
+    "score": 4.545,
+    "overlap": 918
+   },
+   {
+    "pass_name": "oblique-25m-x-",
+    "shift_m": 0.0,
+    "yaw_deg": 2.0,
+    "dz_m": 0.0,
+    "score": 4.902,
+    "overlap": 826
+   },
+   {
+    "pass_name": "oblique-30m-y+",
+    "shift_m": 3.0,
+    "yaw_deg": -0.5,
+    "dz_m": -0.0,
+    "score": 3.261,
+    "overlap": 725
+   }
+  ]
+ },
+ {
+  "pose_source": "imu+gnss",
+  "seed": 0,
+  "frames": 173,
+  "pose_err_m": 1.31,
+  "variants": {
+   "single pass": {
+    "cells": 25125,
+    "flat": {
+     "cells": 19940,
+     "p50": 0.29,
+     "p90": 0.77
+    },
+    "edge": {
+     "cells": 5185,
+     "p50": 0.54,
+     "p90": 9.39
+    }
+   },
+   "two nadir": {
+    "cells": 25330,
+    "flat": {
+     "cells": 20077,
+     "p50": 0.66,
+     "p90": 1.25
+    },
+    "edge": {
+     "cells": 5253,
+     "p50": 0.8,
+     "p90": 3.83
+    }
+   },
+   "pooled": {
+    "cells": 25344,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.97,
+     "p90": 2.71
+    },
+    "edge": {
+     "cells": 5256,
+     "p50": 1.2,
+     "p90": 5.61
+    }
+   },
+   "median fuse": {
+    "cells": 25344,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.49,
+     "p90": 1.09
+    },
+    "edge": {
+     "cells": 5256,
+     "p50": 0.81,
+     "p90": 6.47
+    }
+   },
+   "aligned + pooled": {
+    "cells": 25340,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.83,
+     "p90": 2.65
+    },
+    "edge": {
+     "cells": 5252,
+     "p50": 1.5,
+     "p90": 6.28
+    }
+   },
+   "aligned + median": {
+    "cells": 25340,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.39,
+     "p90": 1.01
+    },
+    "edge": {
+     "cells": 5252,
+     "p50": 1.04,
+     "p90": 10.83
+    }
+   }
+  },
+  "transforms": {
+   "nadir-40m": {
+    "yaw_deg": -1.5,
+    "dx_m": 0.0,
+    "dy_m": 0.0,
+    "dz_m": 0.53,
+    "score": 1.933,
+    "overlap": 1749
+   },
+   "oblique-25m-x+": {
+    "yaw_deg": 0.0,
+    "dx_m": 6.0,
+    "dy_m": 0.0,
+    "dz_m": 0.33,
+    "score": 1.309,
+    "overlap": 1188
+   },
+   "oblique-25m-x-": {
+    "yaw_deg": -1.0,
+    "dx_m": -6.0,
+    "dy_m": -6.0,
+    "dz_m": 0.4,
+    "score": 0.414,
+    "overlap": 1227
+   },
+   "oblique-30m-y+": {
+    "yaw_deg": -3.0,
+    "dx_m": 2.0,
+    "dy_m": -4.0,
+    "dz_m": -2.96,
+    "score": 1.931,
+    "overlap": 732
+   }
+  },
+  "half_split": [
+   {
+    "pass_name": "nadir-25m",
+    "shift_m": 1.0,
+    "yaw_deg": 0.5,
+    "dz_m": 0.28,
+    "score": 2.847,
+    "overlap": 1057
+   },
+   {
+    "pass_name": "nadir-40m",
+    "shift_m": 4.24,
+    "yaw_deg": -0.5,
+    "dz_m": -0.1,
+    "score": 2.207,
+    "overlap": 1197
+   },
+   {
+    "pass_name": "oblique-25m-x+",
+    "shift_m": 7.62,
+    "yaw_deg": 0.0,
+    "dz_m": -0.62,
+    "score": 2.259,
+    "overlap": 926
+   },
+   {
+    "pass_name": "oblique-25m-x-",
+    "shift_m": 5.1,
+    "yaw_deg": 2.5,
+    "dz_m": -0.12,
+    "score": 11.111,
+    "overlap": 331
+   },
+   {
+    "pass_name": "oblique-30m-y+",
+    "shift_m": 6.71,
+    "yaw_deg": 1.5,
+    "dz_m": 1.38,
+    "score": 10.872,
+    "overlap": 463
+   }
+  ]
+ },
+ {
+  "pose_source": "imu+gnss",
+  "seed": 1,
+  "frames": 176,
+  "pose_err_m": 1.18,
+  "variants": {
+   "single pass": {
+    "cells": 25154,
+    "flat": {
+     "cells": 19980,
+     "p50": 0.33,
+     "p90": 0.79
+    },
+    "edge": {
+     "cells": 5174,
+     "p50": 0.64,
+     "p90": 14.46
+    }
+   },
+   "two nadir": {
+    "cells": 25301,
+    "flat": {
+     "cells": 20070,
+     "p50": 0.61,
+     "p90": 1.83
+    },
+    "edge": {
+     "cells": 5231,
+     "p50": 1.09,
+     "p90": 8.8
+    }
+   },
+   "pooled": {
+    "cells": 25331,
+    "flat": {
+     "cells": 20081,
+     "p50": 0.98,
+     "p90": 2.78
+    },
+    "edge": {
+     "cells": 5250,
+     "p50": 2.12,
+     "p90": 7.41
+    }
+   },
+   "median fuse": {
+    "cells": 25331,
+    "flat": {
+     "cells": 20081,
+     "p50": 0.45,
+     "p90": 1.59
+    },
+    "edge": {
+     "cells": 5250,
+     "p50": 1.48,
+     "p90": 12.03
+    }
+   },
+   "aligned + pooled": {
+    "cells": 25343,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.85,
+     "p90": 2.69
+    },
+    "edge": {
+     "cells": 5255,
+     "p50": 2.02,
+     "p90": 7.32
+    }
+   },
+   "aligned + median": {
+    "cells": 25343,
+    "flat": {
+     "cells": 20088,
+     "p50": 0.41,
+     "p90": 1.47
+    },
+    "edge": {
+     "cells": 5255,
+     "p50": 1.48,
+     "p90": 12.55
+    }
+   }
+  },
+  "transforms": {
+   "nadir-40m": {
+    "yaw_deg": 2.5,
+    "dx_m": -4.0,
+    "dy_m": 1.0,
+    "dz_m": 0.26,
+    "score": 0.916,
+    "overlap": 1559
+   },
+   "oblique-25m-x+": {
+    "yaw_deg": 2.0,
+    "dx_m": -5.0,
+    "dy_m": -4.0,
+    "dz_m": -0.81,
+    "score": 1.699,
+    "overlap": 1343
+   },
+   "oblique-25m-x-": {
+    "yaw_deg": 1.5,
+    "dx_m": 0.0,
+    "dy_m": -6.0,
+    "dz_m": 0.38,
+    "score": 1.566,
+    "overlap": 1420
+   },
+   "oblique-30m-y+": {
+    "yaw_deg": -2.0,
+    "dx_m": -6.0,
+    "dy_m": -6.0,
+    "dz_m": -0.73,
+    "score": 1.768,
+    "overlap": 600
+   }
+  },
+  "half_split": [
+   {
+    "pass_name": "nadir-25m",
+    "shift_m": 1.0,
+    "yaw_deg": -1.5,
+    "dz_m": 0.2,
+    "score": 2.611,
+    "overlap": 1083
+   },
+   {
+    "pass_name": "nadir-40m",
+    "shift_m": 6.32,
+    "yaw_deg": -3.0,
+    "dz_m": 0.09,
+    "score": 1.173,
+    "overlap": 1223
+   },
+   {
+    "pass_name": "oblique-25m-x+",
+    "shift_m": 9.22,
+    "yaw_deg": 0.0,
+    "dz_m": 0.15,
+    "score": 2.421,
+    "overlap": 859
+   },
+   {
+    "pass_name": "oblique-25m-x-",
+    "shift_m": 8.25,
+    "yaw_deg": 3.0,
+    "dz_m": 0.86,
+    "score": 6.897,
+    "overlap": 53
+   },
+   {
+    "pass_name": "oblique-30m-y+",
+    "shift_m": 8.54,
+    "yaw_deg": -1.5,
+    "dz_m": 2.59,
+    "score": 5.208,
+    "overlap": 424
+   }
+  ]
+ },
+ {
+  "pose_source": "imu+gnss",
+  "seed": 2,
+  "frames": 174,
+  "pose_err_m": 1.16,
+  "variants": {
+   "single pass": {
+    "cells": 25116,
+    "flat": {
+     "cells": 19945,
+     "p50": 0.28,
+     "p90": 0.72
+    },
+    "edge": {
+     "cells": 5171,
+     "p50": 0.61,
+     "p90": 10.36
+    }
+   },
+   "two nadir": {
+    "cells": 25328,
+    "flat": {
+     "cells": 20075,
+     "p50": 0.51,
+     "p90": 1.08
+    },
+    "edge": {
+     "cells": 5253,
+     "p50": 0.65,
+     "p90": 2.81
+    }
+   },
+   "pooled": {
+    "cells": 25342,
+    "flat": {
+     "cells": 20087,
+     "p50": 0.82,
+     "p90": 2.71
+    },
+    "edge": {
+     "cells": 5255,
+     "p50": 1.2,
+     "p90": 5.37
+    }
+   },
+   "median fuse": {
+    "cells": 25342,
+    "flat": {
+     "cells": 20087,
+     "p50": 0.37,
+     "p90": 0.86
+    },
+    "edge": {
+     "cells": 5255,
+     "p50": 0.66,
+     "p90": 5.98
+    }
+   },
+   "aligned + pooled": {
+    "cells": 25342,
+    "flat": {
+     "cells": 20087,
+     "p50": 1.09,
+     "p90": 2.92
+    },
+    "edge": {
+     "cells": 5255,
+     "p50": 1.4,
+     "p90": 6.05
+    }
+   },
+   "aligned + median": {
+    "cells": 25342,
+    "flat": {
+     "cells": 20087,
+     "p50": 0.39,
+     "p90": 1.11
+    },
+    "edge": {
+     "cells": 5255,
+     "p50": 0.76,
+     "p90": 8.34
+    }
+   }
+  },
+  "transforms": {
+   "nadir-40m": {
+    "yaw_deg": 3.0,
+    "dx_m": 1.0,
+    "dy_m": 0.0,
+    "dz_m": 0.33,
+    "score": 2.875,
+    "overlap": 1715
+   },
+   "oblique-25m-x+": {
+    "yaw_deg": -1.5,
+    "dx_m": -6.0,
+    "dy_m": 0.0,
+    "dz_m": -1.09,
+    "score": 1.694,
+    "overlap": 1327
+   },
+   "oblique-25m-x-": {
+    "yaw_deg": -3.0,
+    "dx_m": -6.0,
+    "dy_m": -6.0,
+    "dz_m": 0.02,
+    "score": 0.757,
+    "overlap": 1239
+   },
+   "oblique-30m-y+": {
+    "yaw_deg": -3.0,
+    "dx_m": -4.0,
+    "dy_m": 2.0,
+    "dz_m": -1.26,
+    "score": 1.462,
+    "overlap": 1118
+   }
+  },
+  "half_split": [
+   {
+    "pass_name": "nadir-25m",
+    "shift_m": 2.0,
+    "yaw_deg": 1.5,
+    "dz_m": 0.23,
+    "score": 2.728,
+    "overlap": 1042
+   },
+   {
+    "pass_name": "nadir-40m",
+    "shift_m": 1.0,
+    "yaw_deg": 2.5,
+    "dz_m": -0.01,
+    "score": 2.816,
+    "overlap": 1516
+   },
+   {
+    "pass_name": "oblique-25m-x+",
+    "shift_m": 1.0,
+    "yaw_deg": 1.5,
+    "dz_m": -0.1,
+    "score": 3.646,
+    "overlap": 851
+   },
+   {
+    "pass_name": "oblique-25m-x-",
+    "shift_m": 8.94,
+    "yaw_deg": 0.0,
+    "dz_m": -0.02,
+    "score": 3.476,
+    "overlap": 114
+   },
+   {
+    "pass_name": "oblique-30m-y+",
+    "shift_m": 10.0,
+    "yaw_deg": -3.0,
+    "dz_m": 2.55,
+    "score": 12.896,
+    "overlap": 420
+   }
+  ]
+ }
+]

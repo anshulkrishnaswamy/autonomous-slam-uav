@@ -165,6 +165,38 @@ keeps all of them. That is the trade the vertical faces buy: 25 % more of the si
 down from 16.94 m to 0.41 m against ground truth poses. The visual-odometry regression holds on all
 four seeds.
 
+### Does multi-pass pay?
+
+The plan flies five passes. Reconstructed six ways from the same frames, scored the same way, seeds 0 to 2
+(`python3 survey_passes.py`, `docs/pass_refine.json`). Near-surface error per cell in metres, range over
+the three seeds. Every number is a simulated benchmark.
+
+| reconstruction | flat p50 / p90, truth poses | flat p50 / p90, IMU + GNSS | edge p50 / p90, truth poses | edge p50 / p90, IMU + GNSS |
+| --- | --- | --- | --- | --- |
+| single pass, 25 m nadir only | 0.12 / 0.18 | 0.28 to 0.33 / 0.72 to 0.79 | 0.12 / 2.74 to 3.91 | 0.54 to 0.64 / 9.39 to 14.46 |
+| pooled, what this branch ships | 0.19 to 0.20 / 0.29 | 0.82 to 0.98 / 2.71 to 2.78 | 0.18 / 0.39 to 0.40 | 1.20 to 2.12 / 5.37 to 7.41 |
+| median fuse | 0.12 / 0.17 | 0.37 to 0.49 / 0.86 to 1.59 | 0.10 to 0.11 / 0.43 to 0.49 | 0.66 to 1.48 / 5.98 to 12.03 |
+| per-pass rigid refinement, then pooled | 0.23 to 0.24 / 0.39 to 0.46 | 0.83 to 1.09 / 2.65 to 2.92 | 0.21 to 0.22 / 0.75 to 0.88 | 1.40 to 2.02 / 6.05 to 7.32 |
+| per-pass rigid refinement, then median | 0.11 / 0.18 to 0.19 | 0.39 to 0.41 / 1.01 to 1.47 | 0.11 to 0.12 / 0.62 to 0.83 | 0.76 to 1.48 / 8.34 to 12.55 |
+
+With exact poses the extra passes pay, and the fusion has to be the median one: flat 0.12 m and edge p90
+0.43 to 0.49 m against 2.74 to 3.91 m for a single nadir pass. The wall faces are what the oblique passes
+buy, and a per-pass surface with a median across passes keeps one bad pass from dragging a column the way
+pooling every point does.
+
+With the pose error a survey aircraft actually has (1.16 to 1.31 m) none of the six beats the single pass
+on flat ground, and most of the edge gain goes with it. Rigid per-pass refinement does not rescue it: it
+moves the flat numbers by centimetres, sometimes backwards. The reason is measured in the same run. A
+single pass does not agree with itself: split each pass in time and align the two halves, and at 1.3 m
+pose error the halves disagree by 1.0 to 10.0 m (5.1 to 10.0 m on the oblique passes) against 0 to 3.0 m
+with ground truth poses. The disagreement between passes is smaller than the drift inside one pass, so no
+per-pass rigid transform can bring the passes into agreement.
+
+That leaves frame-by-frame pose refinement, and it needs something this pipeline does not have:
+correspondences between frames. Depth here comes from the render, not from multi-view stereo, so there is
+nothing to optimise against yet. Until then, the four-seed table above is the pooled variant and its flat
+numbers carry the cost described here.
+
 ### Where this still fails
 
 - Thin structures: a wall one cell wide is reconstructed as a one-cell fin, and its thickness is the voxel size, not the real wall.
